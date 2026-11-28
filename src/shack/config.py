@@ -18,7 +18,7 @@ TASKS = {
 
 COMMANDS = {
 
-    # General command help for the command line interpreters
+    # general commands
 
     'help': (
         'help\n help COMMAND',
@@ -27,48 +27,29 @@ COMMANDS = {
     'history': (
         'history\n history reset',
         'Print the command history or reset it.'),
-}
 
-SHELL_COMMANDS = {
+    'quit': (
+        'quit',
+        'Exit the ClamShell.'),
 
-    # Command help for commands specifically for the Shell CLI
+    # navigation
 
-    'apps': (
-        'apps\n apps (APP_INDEX | APP_NAME)',
-        'List available CLAMS apps or select an app by index or name.'),
+    'cd': (
+        "cd '~' | '..' | PATH | INDEX",
+        'Change the current path in the MMIF storage, either by spelling out the'
+        ' path or by giving an index from the dir command.'),
 
-    'register': (
-        'register URL',
-        'Register an application with the Shack, the URL should include the scheme.'),
+    'up': (
+        'up\n up N',
+        'Go up one directory in the MMIF storage or go up N levels.'),
 
-    'run': (
-        'run NAME',
-        'Run a job under a unique name, assumes you selected an app.'),
+    'home': (
+        'home',
+        'Go to the root directory in the MMIF storage.'),
 
-    'jobs': (
-        'jobs\n jobs NAME',
-        'Print list of jobs or information from one job.'),
-
-    'source': (
-        'source FILE',
-        'Run the commands in the script file given'),
-
-    'index': (
-        'index',
-        'Recreate the MMIF Storage index'),
-
-    'params': (
-        'params\n params reset\n params @FILE\n params PARAM=VALUE',
-        'Print all parameters, reset all parameters, load parameters from a JSON file'
-        ' or add/change a parameter.'),
-
-    'show': (
-        'show\n show error\n show errors',
-        'Show current ClamShack settings, show the last error or show all errors.'),
-
-    'describe': (
-        'describe INT',
-        'describe MMIF file at the given index'),
+    'goto': (
+        'goto INT',
+        'Go to a saved directory given the index.'),
 
     'tree': (
         'tree [-p] [-f] [-v]',
@@ -90,74 +71,47 @@ SHELL_COMMANDS = {
         'files',
         'Print the files at the current path.'),
 
-    'cd': (
-        "cd '~' | '..' | PATH | INDEX",
-        'Change the current path in the MMIF storage, either by spelling out the'
-        ' path or by giving an index from the dir command.'),
+    # running jobs
 
-    'up': (
-        'up\n up N',
-        'Go up one directory in the MMIF storage or go up N levels.'),
+    'apps': (
+        'apps\n apps (APP_INDEX | APP_NAME)',
+        'List available CLAMS apps or select an app by index or name.'),
 
-    'home': (
-        'home',
-        'Go to the root directory in the MMIF storage.'),
+    'register': (
+        'register URL',
+        'Register an application with the Shack, the URL should include the scheme.'),
 
-    'goto': (
-        'goto INT',
-        'Go to a saved directory given the index.'),
+    'run': (
+        'run NAME',
+        'Run a job under a unique name, assumes you selected an app.'),
 
-    'prune': (
-        'prune',
-        'Prune the current directory and everything underneath. This cannot be undone.'),
+    'jobs': (
+        'jobs\n jobs NAME',
+        'Print list of jobs or information from one job.'),
 
-    'view': (
-        'view INT',
-        'View a directory given the index.'),
+    'params': (
+        'params\n params reset\n params @FILE\n params PARAM=VALUE',
+        'Print all parameters, reset all parameters, load parameters from a JSON file'
+        ' or add/change a parameter.'),
 
-    'quit': (
-        'quit',
-        'Exit the ClamShell.'),
+    'source': (
+        'source FILE',
+        'Run the commands in the script file given'),
 
-    'search': (
-        'search assets TERM'
-        '\n search mmif TERM'
-        '\n search app TERM'
-        '\n search params (param=value)+',
-        'Search for assets or mmif files matching a string, search for'
-        ' directories where the pipeline includes and app name, or search'
-        ' for directories with files creating where the app was given certain'
-        ' parameters.'),
+    # evaluation related help
 
-    'eval': (
-        'eval',
-        'Start the evaluation sub shell.')
-
-}
-
-
-ESHELL_COMMANDS = {
-
-    # Command help for commands specifically for the EvaluationShell CLI
+    'evaluate': (
+        'evaluate',
+        'Run the evaluation using shack settings, including selected path, selected'
+        'task, selected project and selected batch.'),
 
     'load': (
         'load DIRECTORY',
         'Load the annotation or evaluation repository from disk.'),
 
-    'show': (
-        'show\n show error|errors\n show project (INT|STR)?\n show batch (INT|STR)?\n show task (INT|STR)?',
-        'Show current Evaluation settings or show the last or all errors. '
-        'With the project option, show the selected project with its comment or do that '
-        'for the project identified by name or by the index in the projects list. '
-        'With the batch option, show the selected batch with its comment or do that '
-        'for the batch identified by name or by the index in the batches list. '
-        'With the task option, show the selected task with its comment or do that '
-        'for the task identified by name or by the index in the tasks list.'),
-
     'branch': (
-        'branch REPO BRANCH',
-        'Select the branch on the repository, the repository should be either '
-        '"annotations" or "evaluations") and the branch should exist.'),
+        'branch "annotations"|"evaluations" BRANCH_NAME',
+        'Check out the branch from the annotations or evaluations repository.'),
 
     'projects': (
         'projects'
@@ -177,17 +131,38 @@ ESHELL_COMMANDS = {
         'List all tasks in the evaluation repository or select a task using'
         ' the task name or its index in the task dictionary.'),
 
-    'reset': (
-        'reset',
-        'Reset the selected task, project and batch on the view.'),
+    # viewing
 
-    'quit': (
-        'quit',
-        'Exit the EvaluationShell and return the current settings from that shell.')
+    'show': (
+        'show\n show error\n show errors',
+        'Show current ClamShack settings, show the last error or show all errors.'),
+
+    'describe': (
+        'describe INT',
+        'describe MMIF file at the given index'),
+
+    'view': (
+        'view INT',
+        'View a directory given the index.'),
+
+    # other
+
+    'index': (
+        'index',
+        'Recreate the MMIF Storage index'),
+
+    'prune': (
+        'prune',
+        'Prune the current directory and everything underneath. This cannot be undone.'),
+
+    'search': (
+        'search assets TERM'
+        '\n search mmif TERM'
+        '\n search app TERM'
+        '\n search params (param=value)+',
+        'Search for assets or mmif files matching a string, search for'
+        ' directories where the pipeline includes and app name, or search'
+        ' for directories with files creating where the app was given certain'
+        ' parameters.'),
+
 }
-
-
-SHELL_COMMANDS.update(COMMANDS)
-ESHELL_COMMANDS.update(COMMANDS)
-
-

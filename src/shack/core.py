@@ -256,7 +256,7 @@ class ClamShack:
 
     def run_eval(self, annotations, view):
         gold_dir = annotations.path / 'projects' / view.project.name / 'golds'
-        pred_dir = self.location / 'mmif' / view._path
+        pred_dir = self.location / 'mmif' / self.path
         results_dir = (
             self.location / 'evaluation' / 'results' / view._path /
             view.task.name / view.project.name / view.batch.name)
@@ -312,7 +312,7 @@ class History:
     
     # TODO: maybe put a cap on the size or only print the last 50 (unless a number
     # was given) or give warnings when the history becomes huge.
-    
+
     def __init__(self, history_file: Path):
         """Initialize the history from a file."""
         self.path = history_file

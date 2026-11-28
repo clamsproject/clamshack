@@ -22,7 +22,7 @@ from mmif_storage.utils import load_json
 from shack import ClamShack, ShackError, AlreadyDoneWarning
 from shack.annotations import AnnotationRepository, Project, BatchFile
 from shack.evaluations import EvaluationRepository, Task
-from shack.config import messages, COMMANDS, SHELL_COMMANDS, ESHELL_COMMANDS
+from shack.config import messages, COMMANDS
 from shack.utils import console, timestamp, path_as_string
 from shack.utils import info, warning, error, dribble, get_tree
 
@@ -51,20 +51,318 @@ def print_exception(e: Exception):
         print(l, end='')
 
 
-class AbstractShell(Cmd):
+class EvaluationMixin:
 
-    """Class to define the defaults for both the Shell and AnnotationShell. This
-    is not an abstract class along the lines of the ABC module."""
+    @property
+    def annotations_path(self): 
+        return '' if self.annotations is None else str(self.annotations.path)
+
+    @property
+    def evaluations_path(self):
+        return '' if self.evaluations is None else str(self.evaluations.path)
+
+    def load_repositories(self):
+        """Attempt to load annotation and evaluation repositories, checking for
+        common locations."""
+        # TODO: probably needs work once we run the shack from a command script
+        for location in ('../aapb-annotations', '../aapb/aapb-annotations'):
+            if Path(location).is_dir():
+                self.load_annotations(location)
+        for location in ('../aapb-evaluations', '../aapb/aapb-evaluations'):
+            if Path(location).is_dir():
+                self.load_evaluations(location)
+
+    def load_annotations(self, location: str):
+        """Load the annotations and give the view the full dictionaries of projects
+        and batches."""
+        self.annotations = AnnotationRepository(location)
+        self.view.projects = self.annotations.get_projects()
+        self.view.batches = self.annotations.get_batches()
+        print(f' Loaded annotation repository in "{location}"')
+
+    def load_evaluations(self, location: str):
+        """Load the evaluations and give the view the full task dictionary."""
+        self.evaluations = EvaluationRepository(location)
+        self.view.tasks = self.evaluations.get_tasks()
+        print(f' Loaded evaluation repository in "{location}"')
+
+    def show_project(self, args):
+        if len(args) == 1:
+            project = self.view.project
+            header = "Readme file of current project"
+        else:
+            project_name = get_name(self.view.projects, args[1])
+            project = self.annotations.get_project(project_name)
+        if project is None:
+            # see comment in show_task()
+            warning(f'Project "{project_name}" does not exist')
+        else:
+            console.print(Panel(f'Project {project.name}'))
+            #console.print(f' {self.view.project}')
+            t = Table(show_header=False)
+            t.add_row('golds', str(len(project.golds)))
+            t.add_row('batches', str(len(project.batches)))
+            specs = project.goldspec
+            if specs is not None:
+                t.add_row('format', specs['format'])
+                t.add_row('fields', ' '.join(specs['fields']))
+                console.print(t)
+            if project.golds:
+                selected_gold = project.golds[0]
+                console.print(f'\n Example gold file: {selected_gold}')
+                console.print(
+                    Panel(selected_gold.get_content_sample(),
+                          style="navy_blue", border_style="bold grey66"))
+
+    def show_batch(self, args):
+        if len(args) == 1:
+            batch = self.view.batch
+            header = 'Current batch'
+        else:
+            batch_name = get_name(self.view.batches, args[1])
+            batch = self.annotations.get_batch(batch_name)
+            header = f'Batch {batch_name}'
+        console.print(Panel(header))
+        console.print(f' {batch}')
+        # see comment in show_task()
+        if batch is not None:
+            console.print(Panel(batch.comment))
+
+    def show_task(self, args):
+        if len(args) == 1:
+            task = self.view.task
+            if task is None:
+                warning(f'No task selected')
+                return
+            header = "Readme file of current task"
+        else:
+            task_name = get_name(self.view.tasks, args[1])
+            task = self.evaluations.get_task(task_name)
+        if task is None:
+            # TODO: this, and its siblings should allow for the case where
+            # no task was selected (done for this one)
+            warning(f'Task "{task_name}" does not exist')
+        else:
+            console.print(Panel(f'{task.name}'))
+            console.print(' Evaluator class documentation', style='bold')
+            # Markdown does not look very well in the shack so just dumping the
+            # docstring in a panel
+            console.print(Panel(task.doc))
+            specs = task.goldspec
+            table = Table(show_header=False)
+            table.add_row('projects', ' '.join(specs['projects']))
+            table.add_row('format', specs['format'])
+            table.add_row('fields', ' '.join(specs['fields']))
+            console.print(' Gold data specifications', style='bold')
+            console.print(table)
+
+    def select_project(self, identifier: str) -> Project:
+        """Select a project, store it in the view and return it. The identifier
+        can be a name like 'scene-recognition' or a key in the view's projects
+        dictionary."""
+        project_name = get_name(self.view.projects, identifier)
+        project = self.annotations.get_project(project_name)
+        self.view.project = project
+        self.view.drops = list(sorted(project.drops))
+        return project
+
+    def select_batch(self, identifier: str) -> BatchFile:
+        """Select a batch, store it in the view and return it. The identifier can be
+        a name like 'scene-aapb-collaboration-27-a' or a key in the view's batches
+        dictionary."""
+        batch_name = get_name(self.view.batches, identifier)
+        batch = self.annotations.get_batch(batch_name)
+        self.view.batch = batch
+        return batch
+
+    def do_load(self, arg):
+        """Load the annnotation or evaluation repository from the given directory.
+        Assumes that the name of the location includes 'annotation' or 'evaluation'
+        and uses that to determine what kind of repository is loaded."""
+        if not arg:
+            self.load_repositories()
+        elif 'annotations' in arg:
+            self.load_annotations(arg)
+        elif 'evaluations' in arg:
+            self.load_evaluations(arg)
+
+    def do_branch(self, arg):
+        args = arg.split()
+        if len(args) == 2 and args[0] in ('annotations', 'evaluations'):
+            repo = getattr(self, args[0])
+            if repo is not None:
+                result = repo.set_branch(args[1])
+                if result:
+                    print(f' Set branch in "{repo.path}" to {args[1]}"')
+                    # When we have changed the branch we want to update the tasks,
+                    # projects and batches on the view
+                    if args[0] == 'annotations':
+                        self.view.projects = self.annotations.get_projects()
+                        self.view.batches = self.annotations.get_batches()
+                    elif args[0] == 'evaluations':
+                        self.view.projects = self.evaluations.get_tasks()
+            else:
+                print('Cannot set branch because repository is not loaded')
+        else:
+            warning('Unexpected argument to "branch"')
+            self.do_help('branch')
+
+    def do_tasks(self, arg):
+        if arg:
+            task_name = arg
+            tasks = self.view.tasks
+            if arg.isnumeric() and int(arg) in tasks:
+                task_name = tasks[int(arg)]
+            task = self.evaluations.get_task(task_name)
+            self.view.task = task
+            print(f' Selected task "{task_name}"')
+        else:
+            # TODO: maybe print this as a table, like the batches (although in this
+            # case ther eis no extra information to display).
+            print_dictionary(self.view.tasks, 'Annotation tasks')
+
+    def do_projects(self, arg):
+        if arg:
+            # one argument means we are selecting a project
+            project = self.select_project(arg)
+            print(f' Selected project "{project.name}"')
+        else:
+            # no argument means we want a listing
+            projects = self.view.projects
+            if self.view.task is not None:
+                # only keep the relevant projects for the task
+                goldspec = self.view.task.goldspec
+                project_specs = Project.gold_specifications
+                matching_projects = Project.matching_projects(goldspec)
+                projects = { 
+                    identifier: name for identifier, name in projects.items()
+                    if name in matching_projects }
+
+            table = projects_table()
+            for project_id, project_name in projects.items():
+                project = self.annotations.get_project(project_name)
+                gold_count = str(len(project._golds))
+                batch_count = str(len(project._batches))
+                specs = project.goldspec
+                gold_format = '' if specs is None else specs.get('format', '')
+                gold_fields = 0 if specs is None else len(specs.get('fields', []))
+                table.add_row(
+                    str(project_id), project_name, gold_format, str(gold_fields),
+                    gold_count, batch_count)
+            console.print(table)
+
+    def do_batches(self, arg):
+        if arg:
+            # one argument means we are selecting a batch
+            batch = self.select_batch(arg)
+            print(f' Selected batch "{batch.name}"')
+        else:
+            batches = self.view.batches
+            text = ('Full list of annotation batches, with number of files per '
+                    'batch. A file can be annotated in multiple annotation tasks '
+                    'but not every file in a batch has to be annotated. The last '
+                    'column gives the overlap of the batch with the Shack files.')
+            if self.view.project is not None:
+                # only keep the batches that are included in the project
+                project_batches = set(self.view.project.batches.keys())
+                batches = {
+                    identifier: name for identifier, name in batches.items()
+                    if name in project_batches }
+                text = ('List of annotation batches for this project, with '
+                        'number of annotated files per batch.')
+            identifiers = self.shack.identifiers
+            # TODO: these should be removed
+            #identifiers.append('cpb-aacip-0009a7e5474')
+            #identifiers.append('cpb-aacip-507-930ns0mg7g')
+            table = batches_table()
+            for batch_id, batch_name in batches.items():
+                batch_name = self.view.batches[batch_id]
+                batch = self.annotations.get_batch(batch_name)
+                overlap = str(len(batch.overlap(identifiers)))
+                table.add_row(str(batch_id), batch.stem, str(len(batch.files)), overlap)
+            print_panel_text_table('Annotation batches', text, table)
+
+    def do_reset(self, arg):
+        self.view.reset()
+
+    def do_evaluate(self, arg):
+        """Run an evaluation. First ask the shack to run the evaluation and save
+        all evaluation data. Then display a summary of the results."""
+        try:
+            evaluator = self.shack.run_eval(self.annotations, self.view)
+            results_json = json.loads(evaluator.write_results())
+        except AlreadyDoneWarning as e:
+            warning('Already ran this evaluation, showing previously computed results')
+            results = Path(e.results_directory) / 'eval-results.json'
+            results_json = json.loads(results.read_text())
+        # Print a table with the results
+        console.print(Panel('Evaluation report'))
+        eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
+        task, project, batch = Path(eval_path).parts
+        console.print(f' predictions  -  "{self.shack.path}"')
+        console.print(f' task         -  "{task}"')
+        console.print(f' project      -  "{project}"')
+        console.print(f' batch        -  "{batch}"')
+        print_results(results_json)
+
+    ## Undocumented actions for debugging and development, do not rely on the
+    ## continued presence of any of these.
+
+    def do_t(self, arg):
+        self.do_load('../aapb/aapb-annotations')
+        self.do_load('../aapb/aapb-evaluations')
+        self.do_tasks('TimePointLabeling')
+        self.do_projects('scene-recognition')
+        self.do_batches('aapb-collaboration-27-a')
+        self.do_show('')
+
+    def do_t2(self, arg):
+        self.do_search('app lid')
+        self.do_goto('0')
+        self.do_load('../aapb/aapb-annotations')
+        self.do_load('../aapb/aapb-evaluations')
+        self.do_branch('annotations 130-lid')
+        self.do_tasks('TimeFrameLabeling')
+        self.do_projects('spoken-lid')
+        self.do_batches('mellon-slid-a')
+        self.do_show('')
+
+
+class Shell(Cmd, EvaluationMixin):
+
+    """Shell for command-line access to the ClamShack."""
+
+    intro = ('\nYou entered the CLAMS shell. Type "?" for a list of commands.\n')
+    prompt = None
 
     # Hidden commands are not advertized to the user when they type 'help'
     hidden_commands = {'s', 't', 'u', 'v', 'w', 'x', 'y', 'z', 'nl', 'echo', 'test'}
 
-    def __init__(self):
+    @classmethod
+    def set_prompt(cls, shack: ClamShack):
+        # See https://www.unicode.org/emoji/charts/full-emoji-list.html for other
+        # emoji options.
+        cls.prompt = f'(🐚 {shack.name}) '
+
+    def __init__(self, clamshack: ClamShack):
         super().__init__()
+        self.shack = clamshack
+        self.set_prompt(self.shack)
+        # Each time we got a couple of directories from a search we save it so we can
+        # use it in the goto command.
+        self.saved_directories = {}
+        # Access to the annotations and evaluations repositories
+        self.annotations = None
+        self.evaluations = None
+        # View on annotations and evaluations
+        self.view = EvaluationView(self)
         # The session log stores commands used and indicates when errors occurred,
         # the errors list is for errors encountered during the current session.
         self.log = []
         self.errors = []
+
+    def __str__(self):
+        return f'<Shell on "{self.shack.name}">'
 
     def default(self, line):
         """This applies if no command was recognized."""
@@ -167,10 +465,8 @@ class AbstractShell(Cmd):
             for cmd in names:
                 print_command(' ' + cmd)
             console.print('\n Type "help <command>" for help on a command')
-        elif classname == 'Shell' and arg in SHELL_COMMANDS:
-            print_help(*SHELL_COMMANDS.get(arg))
-        elif classname == 'EvaluationShell' and arg in ESHELL_COMMANDS:
-            print_help(*ESHELL_COMMANDS.get(arg))
+        elif classname == 'Shell' and arg in COMMANDS:
+            print_help(*COMMANDS.get(arg))
         else:
             print(f'No help available for {arg}')
 
@@ -183,6 +479,29 @@ class AbstractShell(Cmd):
                 'Command history for this shack, use !INT to rerun a command'))
             for n, command in self.shack.get_history():
                  print(f' {n:2d}  {command}')
+
+    def show_info(self):
+        console.print(Panel("Shack settings and information"))
+        for name, value in self.shack.get_settings():
+            if name == 'path':
+                console.print(f' {name:16s}  - "{path_as_string(Path(value))}"')
+            elif name == 'shack':
+                console.print(f' {name:16s}  - "{str(Path(value))}"')
+            elif isinstance(value, str):
+                console.print(f' {name:16s}  - "{str(value)}"')
+            elif isinstance(value, int):
+                console.print(f' {name:16s}  - {str(value)}')
+            elif value is None:
+                console.print(f' {name:16s}  - {str(value)}')
+            elif isinstance(value, dict):
+                console.print(f' {name:16s}  - {str(value)}')
+            else: 
+                console.print(f'>>> {name} {value} {type(value)}')
+        console.print(f' annotations       - {self.annotations}')
+        console.print(f' evaluations       - {self.evaluations}')
+        console.print(f' selected task     - {self.view.task}')
+        console.print(f' selected project  - {self.view.project}')
+        console.print(f' selected batch    - {self.view.batch}')
 
     def show_error(self):
         if self.errors:
@@ -199,31 +518,6 @@ class AbstractShell(Cmd):
             for line in error['stacktrace']:
                 console.print(f' {line}', end='')
 
-
-class Shell(AbstractShell):
-
-    """Shell for command-line access to the ClamShack."""
-
-    intro = ('\nYou entered the CLAMS shell. Type "?" for a list of commands.\n')
-    prompt = None
-
-    @classmethod
-    def set_prompt(cls, shack: ClamShack):
-        cls.prompt = f'(🐚 {shack.name}) '
-
-    def __init__(self, clamshack: ClamShack):
-        super().__init__()
-        self.shack = clamshack
-        self.set_prompt(self.shack)
-        # Each time we got a couple of directories from a search we save it so we can
-        # use it in the goto command.
-        self.saved_directories = {}
-        # Content created by the EvaluationShell
-        self.view = None
-
-    def __str__(self):
-        return f'<Shell on "{self.shack.name}">'
-
     def emptyline(self):
         """Override repeating the last command."""
         pass
@@ -236,20 +530,35 @@ class Shell(AbstractShell):
         return True
 
     def do_show(self, arg):
-        if arg == 'error':
+        args = arg.split()
+        if not arg:
+            self.show_info()
+        elif arg == 'error':
             self.show_error()
         elif arg == 'errors':
             self.show_errors()
+        elif args[0] == 'project':
+            self.show_project(args)
+        elif args[0] == 'batch':
+            self.show_batch(args)
+        elif args[0] == 'task':
+            self.show_task(args)
+        # this option is not documented, for development only for now
+        elif args[0] == 'task-script':
+            if len(args) == 1:
+                task = self.view.task
+                header = "Readme file of current task"
+            else:
+                task_name = get_name(self.view.tasks, args[1])
+                task = self.evaluations.get_task(task_name)
+            if task is None:
+                warning(f'Task "{task_name}" does not exist')
+            else:
+                console.print(Panel(f'{task} evaluate.py'))
+                console.print(Syntax(task.script, 'python'))
         else:
-            table = Table(show_header=False)
-            for name, value in self.shack.get_settings():
-                #console.print(f' {name:10}  =  {value}')
-                if name == 'path':
-                    table.add_row(name, path_as_string(Path(value)))
-                else:
-                    table.add_row(name, str(value))
-            console.print(Panel("Shack settings and information"))
-            console.print(table)
+            warning('Unexpected argument to "show"')
+            self.do_help('show')
 
     def do_search(self, arg):
         if not arg:
@@ -359,6 +668,8 @@ class Shell(AbstractShell):
             elif '=' in args[0]:
                 param, value = args[0].split('=', 1)
                 self.shack.add_parameter(param, value)
+            else:
+                print('Wrong use of params command')
         console.print(self.shack.params)
 
     def do_run(self, arg):
@@ -546,30 +857,11 @@ class Shell(AbstractShell):
         # deprecated.
         print()
 
-    def do_eval(self, arg):
-        self.view = EvaluationShell(self).cmdloop()
-        # TODO: should save the view state, replacing ojects like the project with names
-        print('Exited the annotation subshell')
-
     ## Undocumented actions for debugging and development, do not rely on the 
     ## continued presence of any of these.
 
     def do_s(self, arg):
         self.cmdqueue.append('source example-script.txt')
-
-    def do_t(self, arg):
-        self.cmdqueue.append('search app swt')
-        self.cmdqueue.append('goto 0')
-        self.cmdqueue.append('eval')
-
-    def do_t2(self, arg):
-        self.cmdqueue.append('search app whisper')
-        self.cmdqueue.append('goto 0')
-        self.cmdqueue.append('eval')
-
-    def do_t3(self, arg):
-        self.cmdqueue.append('cd 0')
-        self.cmdqueue.append('eval')
 
     def do_test(self, arg):
         if arg == 'search':
@@ -605,8 +897,8 @@ class Shell(AbstractShell):
         self.cmdqueue.append('cd 0')
         self.cmdqueue.append('cd 0')
         self.cmdqueue.append('cd 0')
-        self.cmdqueue.append('params pretty True')
-        self.cmdqueue.append('params params.json')
+        self.cmdqueue.append('params pretty=True')
+        self.cmdqueue.append('params @params.json')
         self.cmdqueue.append('jobs')
         self.cmdqueue.append('show')
 
@@ -621,368 +913,12 @@ class Shell(AbstractShell):
         self.cmdqueue.append('source s2.txt')
 
 
-class EvaluationShell(AbstractShell):
-
-    """A shell to help explore available annotations and gather information for
-    down stream evaluations. Returns upon exit an AnnotationView with annotation
-    state data."""
-
-    intro = (
-        '\nThis is the evaluation shell. With it you can select evaluation tasks, '
-        'drill down into annotation projects and annotations batches, and then '
-        'run and store evaluations.\n'
-        '\nType help or ? for a list of commands.\n')
-
-    # See https://www.unicode.org/emoji/charts/full-emoji-list.html for other 
-    # emoji options. This one is number 1274, code point U+1F50E.
-    prompt = '(🔎 eval) ' 
-
-    def __init__(self, shell: Shell):
-        super().__init__()
-        self.parent = shell
-        self.shack = shell.shack
-        # Access to the annotations and evaluations repositories
-        self.annotations = None
-        self.evaluations = None
-        # View on annotations and evaluations, will be returned on exit
-        self.view = EvaluationView(self)
-
-    def __str__(self):
-        name1 = 'None' if self.annotations is None else self.annotations.path
-        name2 = 'None' if self.evaluations is None else self.evaluations.path
-        return f'<EvaluationShell on "{name1}" and "{name2}">'
-
-    @property
-    def annotations_path(self): 
-        return '' if self.annotations is None else str(self.annotations.path)
-
-    @property
-    def evaluations_path(self):
-        return '' if self.evaluations is None else str(self.evaluations.path)
-
-    def preloop(self):
-        pass
-
-    def cmdloop(self, intro=None):
-        """Override cmdloop to return the state value."""
-        super().cmdloop(intro)
-        return self.view
-
-    def load_repositories(self):
-        """Attempt to load annotation and evaluation repositories, checking for
-        common locations."""
-        # TODO: probably needs work once we run the shack from a command script
-        for location in ('../aapb-annotations', '../aapb/aapb-annotations'):
-            if Path(location).is_dir():
-                self.load_annotations(location)
-        for location in ('../aapb-evaluations', '../aapb/aapb-evaluations'):
-            if Path(location).is_dir():
-                self.load_evaluations(location)
-
-    def load_annotations(self, location: str):
-        """Load the annotations and give the view the full dictionaries of projects
-        and batches.""" 
-        self.annotations = AnnotationRepository(location)
-        self.view.projects = self.annotations.get_projects()
-        self.view.batches = self.annotations.get_batches()
-        print(f' Loaded annotation repository in "{location}"')
-
-    def load_evaluations(self, location: str):
-        """Load the evaluations and give the view the full task dictionary."""
-        self.evaluations = EvaluationRepository(location)
-        self.view.tasks = self.evaluations.get_tasks()
-        print(f' Loaded evaluation repository in "{location}"')
-
-    def show_info(self):
-        console.print(Panel("Evaluation shell settings"))
-        console.print(f' shack location    - "{self.shack.location}"')
-        console.print(f' shack path        - "{self.shack.path}"')
-        console.print(f' annotations       - {self.annotations}')
-        console.print(f' evaluations       - {self.evaluations}')
-        console.print(f' selected task     - {self.view.task}')
-        console.print(f' selected project  - {self.view.project}')
-        console.print(f' selected batch    - {self.view.batch}')
-
-    def show_project(self, args):
-        if len(args) == 1:
-            project = self.view.project
-            header = "Readme file of current project"
-        else:
-            project_name = get_name(self.view.projects, args[1])
-            project = self.annotations.get_project(project_name)
-        if project is None:
-            # see comment in show_task()
-            warning(f'Project "{project_name}" does not exist')
-        else:
-            console.print(Panel(f'Project {project.name}'))
-            #console.print(f' {self.view.project}')
-            t = Table(show_header=False)
-            t.add_row('golds', str(len(project.golds)))
-            t.add_row('batches', str(len(project.batches)))
-            specs = project.goldspec
-            if specs is not None:
-                t.add_row('format', specs['format'])
-                t.add_row('fields', ' '.join(specs['fields']))
-                console.print(t)
-            if project.golds:
-                selected_gold = project.golds[0]
-                console.print(f'\n Example gold file: {selected_gold}')
-                console.print(
-                    Panel(selected_gold.get_content_sample(),
-                          style="navy_blue", border_style="bold grey66"))
-
-    def show_batch(self, args):
-        if len(args) == 1:
-            batch = self.view.batch
-            header = 'Current batch'
-        else:
-            batch_name = get_name(self.view.batches, args[1])
-            batch = self.annotations.get_batch(batch_name)
-            header = f'Batch {batch_name}'
-        console.print(Panel(header))
-        console.print(f' {batch}')
-        # see comment in show_task()
-        if batch is not None:
-            console.print(Panel(batch.comment))
-
-    def show_task(self, args):
-        if len(args) == 1:
-            task = self.view.task
-            if task is None:
-                warning(f'No task selected')
-                return
-            header = "Readme file of current task"
-        else:
-            task_name = get_name(self.view.tasks, args[1])
-            task = self.evaluations.get_task(task_name)
-        if task is None:
-            # TODO: this, and its siblings should allow for the case where
-            # no task was selected (done for this one)
-            warning(f'Task "{task_name}" does not exist')
-        else:
-            console.print(Panel(f'{task.name}'))
-            console.print(' Evaluator class documentation', style='bold')
-            # Markdown does not look very well in the shack so just dumping the
-            # docstring in a panel
-            console.print(Panel(task.doc))
-            specs = task.goldspec
-            table = Table(show_header=False)
-            table.add_row('projects', ' '.join(specs['projects']))
-            table.add_row('format', specs['format'])
-            table.add_row('fields', ' '.join(specs['fields']))
-            console.print(' Gold data specifications', style='bold')
-            console.print(table)
-
-    def select_project(self, identifier: str) -> Project:
-        """Select a project, store it in the view and return it. The identifier
-        can be a name like 'scene-recognition' or a key in the view's projects
-        dictionary."""
-        project_name = get_name(self.view.projects, identifier)
-        project = self.annotations.get_project(project_name)
-        self.view.project = project
-        self.view.drops = list(sorted(project.drops))
-        return project
-
-    def select_batch(self, identifier: str) -> BatchFile:
-        """Select a batch, store it in the view and return it. The identifier can be
-        a name like 'scene-aapb-collaboration-27-a' or a key in the view's batches
-        dictionary."""
-        batch_name = get_name(self.view.batches, identifier)
-        batch = self.annotations.get_batch(batch_name)
-        self.view.batch = batch
-        return batch
-
-    def do_quit(self, arg):
-        return True
-
-    def do_show(self, arg):
-        args = arg.split()
-        if not arg:
-            self.show_info()
-        elif arg == 'error':
-            self.show_error()
-        elif arg == 'errors':
-            self.show_errors()
-        elif args[0] == 'project':
-            self.show_project(args)
-        elif args[0] == 'batch':
-            self.show_batch(args)
-        elif args[0] == 'task':
-            self.show_task(args)
-        # this option is not documented, for development only for now
-        elif args[0] == 'task-script':
-            if len(args) == 1:
-                task = self.view.task
-                header = "Readme file of current task"
-            else:
-                task_name = get_name(self.view.tasks, args[1])
-                task = self.evaluations.get_task(task_name)
-            if task is None:
-                warning(f'Task "{task_name}" does not exist')
-            else:
-                console.print(Panel(f'{task} evaluate.py'))
-                console.print(Syntax(task.script, 'python'))
-        else:
-            warning('Unexpected argument to "show"')
-            self.do_help('show')
-
-    def do_load(self, arg):
-        """Load the annnotation or evaluation repository from the given directory.
-        Assumes that the name of the location includes 'annotation' or 'evaluation'
-        and uses that to determine what kind of repository is loaded."""
-        if not arg:
-            self.load_repositories()
-        elif 'annotations' in arg:
-            self.load_annotations(arg)
-        elif 'evaluations' in arg:
-            self.load_evaluations(arg)
-
-    def do_branch(self, arg):
-        args = arg.split()
-        if len(args) == 2 and args[0] in ('annotations', 'evaluations'):
-            repo = getattr(self, args[0])
-            if repo is not None:
-                result = repo.set_branch(args[1])
-                if result:
-                    print(f' Set branch in "{repo.path}" to {args[1]}"')
-                    # When we have changed the branch we want to update the tasks,
-                    # projects and batches on the view
-                    if args[0] == 'annotations':
-                        self.view.projects = self.annotations.get_projects()
-                        self.view.batches = self.annotations.get_batches()
-                    elif args[0] == 'evaluations':
-                        self.view.projects = self.evaluations.get_tasks()
-            else:
-                print('Cannot set branch because repository is not loaded')
-        else:
-            warning('Unexpected argument to "branch"')
-            self.do_help('branch')
-
-    def do_projects(self, arg):
-        if arg:
-            # one argument means we are selecting a project
-            project = self.select_project(arg)
-            print(f' Selected project "{project.name}"')
-        else:
-            # no argument means we want a listing
-            projects = self.view.projects
-            if self.view.task is not None:
-                # only keep the relevant projects for the task
-                goldspec = self.view.task.goldspec
-                project_specs = Project.gold_specifications
-                matching_projects = Project.matching_projects(goldspec)
-                projects = { 
-                    identifier: name for identifier, name in projects.items()
-                    if name in matching_projects }
-
-            table = projects_table()
-            for project_id, project_name in projects.items():
-                project = self.annotations.get_project(project_name)
-                gold_count = str(len(project._golds))
-                batch_count = str(len(project._batches))
-                specs = project.goldspec
-                gold_format = '' if specs is None else specs.get('format', '')
-                gold_fields = 0 if specs is None else len(specs.get('fields', []))
-                table.add_row(
-                    str(project_id), project_name, gold_format, str(gold_fields),
-                    gold_count, batch_count)
-            console.print(table)
-
-    def do_batches(self, arg):
-        if arg:
-            # one argument means we are selecting a batch
-            batch = self.select_batch(arg)
-            print(f' Selected batch "{batch.name}"')
-        else:
-            batches = self.view.batches
-            text = ('Full list of annotation batches, with number of files per '
-                    'batch. A file can be annotated in multiple annotation tasks '
-                    'but not every file in a batch has to be annotated. The last '
-                    'column gives the overlap of the batch with the Shack files.')
-            if self.view.project is not None:
-                # only keep the batches that are included in the project
-                project_batches = set(self.view.project.batches.keys())
-                batches = {
-                    identifier: name for identifier, name in batches.items()
-                    if name in project_batches }
-                text = ('List of annotation batches for this project, with '
-                        'number of annotated files per batch.')
-            identifiers = self.shack.identifiers
-            # TODO: these should be removed
-            #identifiers.append('cpb-aacip-0009a7e5474')
-            #identifiers.append('cpb-aacip-507-930ns0mg7g')
-            table = batches_table()
-            for batch_id, batch_name in batches.items():
-                batch_name = self.view.batches[batch_id]
-                batch = self.annotations.get_batch(batch_name)
-                overlap = str(len(batch.overlap(identifiers)))
-                table.add_row(str(batch_id), batch.stem, str(len(batch.files)), overlap)
-            print_panel_text_table('Annotation batches', text, table)
-
-    def do_tasks(self, arg):
-        if arg:
-            task_name = arg
-            tasks = self.view.tasks
-            if arg.isnumeric() and int(arg) in tasks:
-                task_name = tasks[int(arg)]
-            task = self.evaluations.get_task(task_name)
-            self.view.task = task
-            print(f' Selected task "{task_name}"')
-        else:
-            # TODO: maybe print this as a table, like the batches (although in this
-            # case ther eis no extra information to display).
-            print_dictionary(self.view.tasks, 'Annotation tasks')
-
-    def do_reset(self, arg):
-        self.view.reset()
-
-    def do_run(self, arg):
-        """Run an evaluation. First ask the shack to run the evaluation and save
-        all evaluation data. Then display a summary of the results."""
-        try:
-            evaluator = self.shack.run_eval(self.annotations, self.view)
-            results_json = json.loads(evaluator.write_results())
-        except AlreadyDoneWarning as e:
-            warning('Already ran this evaluation, showing previously computed results')
-            results = Path(e.results_directory) / 'eval-results.json'
-            results_json = json.loads(results.read_text())
-        # Print a table with the results
-        console.print(Panel('Evaluation report'))
-        eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
-        console.print(f' CLAMS app output    -  "{self.view.path}"')
-        console.print(f' task/project/batch  -  "{eval_path}"')
-        print_results(results_json)
-
-
-    ## Undocumented actions for debugging and development, do not rely on the
-    ## continued presence of any of these.
-
-    def do_t(self, arg):
-        self.do_load('../aapb/aapb-annotations')
-        self.do_load('../aapb/aapb-evaluations')
-        self.do_tasks('TimePointLabeling')
-        self.do_projects('scene-recognition')
-        self.do_batches('aapb-collaboration-27-a')
-        self.do_show('')
-
-    def do_t2(self, arg):
-        self.do_load('../aapb/aapb-annotations')
-        self.do_load('../aapb/aapb-evaluations')
-        self.do_branch('annotations 130-lid')
-        self.do_tasks('TimeFrameLabeling')
-        self.do_projects('spoken-lid')
-        self.do_batches('mellon-slid-a')
-        self.do_show('')
-
-    def do_t3(self, arg):
-        self.do_show('')
-
-
 class EvaluationView():
 
     """This is the current view on the annotation and evaluation repositories. It
-    data relevant to the evaluation shell. In particular, this class stores the
-    the selected evaluation task, annotaton project and batch.
+    containes data relevant to the evaluation-related commands in the shell. In
+    particular, this class stores the selected evaluation task, annotaton project
+    and batch.
 
     task      --  an instance of Task
     project   --  an instance of Project
@@ -1001,7 +937,7 @@ class EvaluationView():
 
     """
 
-    def __init__(self, shell: EvaluationShell):
+    def __init__(self, shell: Shell):
         self.shell = shell
         self._path = shell.shack.path
         self._task = None
