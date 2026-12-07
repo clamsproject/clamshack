@@ -29,8 +29,9 @@ console = console.Console(record=True)
 def get_tree(directory, prefix=Path('.'), full=False) -> Tree:
     """Get a rich.Tree instance starting at the given directory. Adapted from
     https://github.com/Textualize/rich/blob/main/examples/tree.py."""
+    # TODO: add a parameter to distinguish between mmif and evaluation trees
     root = Path(*directory.parts[len(prefix.parts):])
-    root = path_as_string(root)
+    #root = path_as_string(root)
     root = root if root else "."
     tree = Tree(
         f":open_file_folder: [link file://{directory}]{root}",
@@ -46,11 +47,14 @@ def walk_directory(directory: Path, tree: Tree, full) -> None:
         Path(directory).iterdir(),
         key=lambda path: (path.is_file(), path.name.lower()))
     for path in paths:
-        # Remove hidden files
+        # skip hidden files
         if path.name.startswith("."):
             continue
-        if not full and path.suffix == ".mmif":
-            continue
+        # skip any file if files are not included, but do not skip files that
+        # look like property files
+        if not full and path.is_file():
+            if not (len(path.stem) == 32 and path.suffix == '.json'):
+                continue
         if path.is_dir():
             style = "dim" if path.name.startswith("__") else ""
             branch = tree.add(
@@ -109,6 +113,7 @@ def timestamp() -> str:
 def path_as_string(p: Path) -> str:
     """Return a string for the directory path in the MMIF storage. It abbreviates
     the hash value of the parameters for clarity."""
+    # TODO: this creates the wrong abbreviation with etree()
     path_string = ''
     for triple in path_as_tuples(p):
         if len(triple) == 3:
@@ -142,11 +147,9 @@ class Repository:
         self.repo = Repo(directory)
         self.branch = branch
         self.root = self.repo.heads[self.branch].commit.tree
-        self.load()
 
     def load(self):
-        self._load_readme()
-        self._load_branches()
+        raise NotImplementedError
 
     def _load_readme(self):
         self.readme = read_text(self.root / 'README.md')

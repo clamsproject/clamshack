@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clamshack"
-version = "0.2.0.rc1"
+version = "0.2.0.rc3"
 description = "Tool for running CLAMS applications and managing resulting MMIF files"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -15,10 +15,12 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest"]
+evaluation = ["clams-evaluation-mv==0.1.0.rc2"]
 
 [project.scripts]
 shack = "shack:start_shack"
-create-shack-example = "shack:create_shack_example"
+shack-create = "shack:create_shack"
+shack-create-example = "shack:create_shack_example"
 
 [project.urls]
 homepage = "https://clams.ai"

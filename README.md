@@ -8,4 +8,4 @@ Installation:
 pip install clamshack
 ```
 
-See the [ClamShack manual](https://github.com/clamsproject/clamshack/blob/v0.1.3/docs/clamshack-manual.md) on how to work with the tool.
+See the [ClamShack manual](https://github.com/clamsproject/clamshack/blob/v0.2.0/docs/manual/index.md) on how to work with the tool.

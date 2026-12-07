@@ -3,11 +3,11 @@ messages = { 'bye': 'Bye bye sailor'}
 
 
 # Names of tasks defined in the aapb-evaluations repository.
-# NamedEntityGrounding is commented out because loading it raises errors.
+# NamedEntityGrounding is commented out because it uses an older evaluation approach
+# that does not involve a subclass of ClamsAAPBEvaluationTask for evaluation.
 TASKS = {
     'AutomaticSpeechRecognition',
     'ForcedAlignment',
-    'KeyedInformationExtraction',
     #'NamedEntityGrounding',
     'NamedEntityRecognition',
     'TextRecognition',
@@ -103,11 +103,23 @@ COMMANDS = {
     'evaluate': (
         'evaluate',
         'Run the evaluation using shack settings, including selected path, selected'
-        'task, selected project and selected batch.'),
+        ' task, selected project and selected batch.'),
+
+    'evaluate_r': (
+        'evaluate_r',
+        'Run the evaluation using shack settings, selected task, selected project'
+        ' and selected batch, starting at the selected path and recursing down the'
+        ' MMIF tree'),
 
     'load': (
-        'load DIRECTORY',
-        'Load the annotation or evaluation repository from disk.'),
+        'load'
+        '\n load DIRECTORY',
+        'Load the annotation or evaluation repository from disk. If no directory'
+        ' is given it will try to find the repositories in some common locations.'),
+
+    'labelmap': (
+        'labelmap FILE',
+        'Load the labelmap from the given file.'),
 
     'branch': (
         'branch "annotations"|"evaluations" BRANCH_NAME',

@@ -14,7 +14,7 @@ from shack import utils
 
 class EvaluationRepository(utils.Repository):
 
-    """Class to give access to data in the annotation repository. All data are
+    """Class to give access to data in the evaluation repository. All data are
     taken from the repository itself and not the checked out working directory.
     Many data are cached into memory for quick access and updated only when we
     start using another branch.
@@ -44,13 +44,27 @@ class EvaluationRepository(utils.Repository):
         self.load()
 
     def load(self):
-        super().load()
+        self._load_readme()
+        self._load_branches()
         self._load_tasks()
 
     def _load_tasks(self):
         self._tasks = {}
-        for tree in self.root.trees:
-            tree_path = self.path / 'projects' / tree.name
+        # First we get the location in the repository where the tasks are, for the
+        # current main branch (12/4/26) this is at the root, but for the current
+        # branch named 95-shack this is at src/clams_eval.
+        if 'src' in self.root:
+            # using this is a bit cumbersome, but for some reason it does not work
+            # if you try "'clams_eval' in self.root['src']"
+            for t in self.root['src'].trees:
+                 if t.name == 'clams_eval':
+                    task_path = Path('src/clams_eval')
+                    task_tree = t
+        else:
+            task_path = Path()
+            task_tree = self.root
+        # Then we check all subtrees to see if they are tasks and create Task objects
+        for tree in task_tree:
             if tree.name in TASKS:
                 self._tasks[tree.name] = Task(self, Path(tree.path), tree)
 
@@ -153,8 +167,16 @@ class Task(utils.FileSystemNode):
         self.script = utils.read_text(self.tree / 'evaluate.py')
 
     def _load_evaluator(self):
-        """Load the evaluator class and put its doc string in the doc variable."""
-        eval_module = importlib.import_module(f'{self.path.name}.evaluate')
+        """Load the evaluator class and put its doc string in the doc variable.
+        This looks for the task's evaluate module in two spots, one assuming the
+        old approach where there was a separate package for each task and one
+        where all tasks were embedded in the clams_eval package."""
+        module_name1 = f'clams_eval.{self.path.name}.evaluate'
+        module_name2 = f'{self.path.name}.evaluate'
+        try:
+            eval_module = importlib.import_module(module_name1)
+        except ModuleNotFoundError:
+            eval_module = importlib.import_module(module_name2)
         eval_class = getattr(eval_module, f'{self.path.name}Evaluator')
         self.evaluator = eval_class
         self.doc = self.evaluator.__doc__

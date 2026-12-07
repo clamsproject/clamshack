@@ -12,7 +12,7 @@ import argparse
 
 import mmif_storage
 
-from shack.core import ClamShack, ShackError, AlreadyDoneWarning
+from shack.core import ClamShack, ShackBuilder, ShackError, AlreadyDoneWarning
 from shack.core import History, Assets, MmifIndex, Job
 from shack.cli import Shell
 from shack.run import ClamsApp
@@ -20,7 +20,21 @@ from shack.run import ClamsApp
 
 def start_shack():
     args = parse_shack_arguments()
-    Shell(ClamShack(args.dir, args.assets)).cmdloop()
+    Shell(ClamShack(args.dir, None)).cmdloop()
+
+
+def create_shack():
+    args = parse_create_shack_arguments()
+    if args.dir.exists():
+        exit(f'Cannot create a shack because {args.dir} already exists')
+    if args.assets:
+        if args.assets.is_file():
+            ClamShack(args.dir, args.assets)
+        else:
+            exit(f'Cannot create a shack because {args.assets} is not a file')
+    if args.mmif:
+        builder = ShackBuilder(args.dir)
+        builder.add_mmif_files(args.mmif, args.limit)
 
 
 def create_shack_example(directory=None):
@@ -31,7 +45,7 @@ def create_shack_example(directory=None):
     # does not require the assets themselves, only previous views. May want to look
     # into this more for a fully operational example shack.
     if directory is None:
-        args = parse_create_shack_arguments()
+        args = parse_create_shack_example_arguments()
         directory = pathlib.Path(args.dir)
     else:
         directory = pathlib.Path(directory)
@@ -55,23 +69,34 @@ def create_shack_example(directory=None):
 
 
 def parse_shack_arguments():
-    parser = argparse.ArgumentParser(description="Open or create a ClamShack")
+    parser = argparse.ArgumentParser(description="Open a ClamShack.")
     parser.add_argument(
-        '--dir',
-        metavar='DIR', default='.',
-        help=("Open the ClamShack in DIR or create it if the directory does not "
-              "\nexist. If the directory does not exist then the --assets argument "
-              "\nbecomes required."))
-    parser.add_argument(
-        '--assets',
-        metavar='FILE', default=None,
-        help="Use the assets in FILE when creating a new ClamShack in DIR.")
+        'dir', metavar='DIRECTORY', default='.',
+        help=("open the ClamShack in DIRECTORY"))
     return parser.parse_args()
 
 
 def parse_create_shack_arguments():
+    parser = argparse.ArgumentParser(description="Create a ClamShack.")
+    parser.add_argument(
+        'dir', type=pathlib.Path, metavar='DIRECTORY',
+        help='directory where the Shack is created')
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument(
+        "--mmif", type=pathlib.Path, metavar='DIRECTORY',
+        help="directory with MMIF files")
+    group.add_argument(
+        "--assets", type=pathlib.Path,  metavar='FILE',
+        help="file with a list of assets")
+    parser.add_argument(
+        '--limit', type=int, metavar='INT',
+        help='maximum number of files per directory')
+    return parser.parse_args()
+
+
+def parse_create_shack_example_arguments():
     parser = argparse.ArgumentParser(description="Create an example ClamShack")
     parser.add_argument(
         'dir', nargs='?', metavar='DIRECTORY', default='example-shack',
-        help='directory to create the shack in, default is "example-shack"')
+        help='directory where the shack is created, default is "example-shack"')
     return parser.parse_args()

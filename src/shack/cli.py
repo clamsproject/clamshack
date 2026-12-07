@@ -282,6 +282,11 @@ class EvaluationMixin:
                 table.add_row(str(batch_id), batch.stem, str(len(batch.files)), overlap)
             print_panel_text_table('Annotation batches', text, table)
 
+    def do_labelmap(self, arg):
+        with open(arg) as fh:
+            labelmap = json.load(fh)
+            self.shack.labelmap = labelmap
+
     def do_reset(self, arg):
         self.view.reset()
 
@@ -289,7 +294,7 @@ class EvaluationMixin:
         """Run an evaluation. First ask the shack to run the evaluation and save
         all evaluation data. Then display a summary of the results."""
         try:
-            evaluator = self.shack.run_eval(self.annotations, self.view)
+            evaluator = self.shack.run_eval(self.annotations, self.view, self)
             results_json = json.loads(evaluator.write_results())
         except AlreadyDoneWarning as e:
             warning('Already ran this evaluation, showing previously computed results')
@@ -305,6 +310,90 @@ class EvaluationMixin:
         console.print(f' batch        -  "{batch}"')
         print_results(results_json)
 
+
+    def do_evaluate_r(self, arg):
+
+        def adjust_pred_dir(shack: ClamShack, pred_path: Path) -> Path:
+            """Return the predicates path but with the mmif_dir prefix from the
+            shack stripped off."""
+            prefix_length = len(shack.mmif_dir.parts)
+            return Path(*pred_path.parts[prefix_length:])
+
+        def eval_info(message: str):
+            console.print(f' {message}\n', style='italic')
+
+        mmif_directory = self.shack.mmif_dir / self.shack.path
+        for root, _dirs, _files in mmif_directory.walk():
+            if len(root.name) == 32 and (root.parent / f'{root.name}.json').is_file():
+                # print('\n...', root)
+                adjusted_root = adjust_pred_dir(self.shack, root)
+                gold_dir = self.annotations.path / 'projects' / self.view.project.name / 'golds'
+                pred_dir = self.shack.mmif_dir / adjusted_root
+                results_dir = (
+                    self.shack.location / 'evaluation' / 'results' / adjusted_root /
+                    self.view.task.name / self.view.project.name / self.view.batch.name)
+                if results_dir.exists():
+                    eval_info(f'Already evaluated "{adjusted_root}".')
+                    continue
+                try:
+                    eval_info(f'Evaluating "{adjusted_root}".')
+                    evaluator = self.shack.run_eval_aux(
+                        gold_dir, pred_dir, results_dir, self.view)
+                    results_json = json.loads(evaluator.write_results())
+                except ValueError:
+                    eval_info(f'No appropriate MMIF files in "{gold_dir}"')
+                except AlreadyDoneWarning as e:
+                    # This is redundant because of the test above, but may want to start
+                    # using this again.
+                    eval_info(f'Already evaluated "{adjusted_root}".')
+
+
+    def do_etree(self, arg):
+        # TODO: fold into do_show()?
+        # TODO: with etree the wrong path elements are abbreviated
+        path = self.shack.results_dir / self.shack.path
+        if path.is_dir():
+            t = get_tree(self.shack.results_dir / self.shack.path)
+            console.print(Panel(f'Evaluation tree for {self.shack.path}'))
+            self.do_nl('')
+            console.print(t)
+
+    def do_el(self, arg):
+        self.do_elist(arg)
+
+    def do_elist(self, arg):
+        mmif_cwd = self.shack.mmif_dir / self.shack.path
+        eval_cwd = self.shack.results_dir / self.shack.path
+        edirs = {}
+        count = 0
+        for root, dirs, files in eval_cwd.walk():
+            results = root / 'eval-results.json'
+            if results.is_file():
+                edirs[count] = root
+                count += 1
+        self.saved_elist = edirs
+        console.print(Panel("List of evaluations at the current path"))
+        for c in sorted(edirs):
+            path = Path(*edirs[c].parts[len(self.shack.results_dir.parts):])
+            console.print(f' {c:2d}: "{path}"') 
+
+    def do_ecart(self, arg):
+        if arg == 'reset':
+            self.ecart = set()
+            console.print(Panel("Emptied the cart"))
+            return
+        if not self.saved_elist:
+            self.do_elist('')
+        edir_keys = [int(k) for k in arg.split()]
+        for key in edir_keys:
+            path = self.saved_elist.get(key)
+            if path is not None:
+                rel_path = Path(*path.parts[len(self.shack.results_dir.parts):])
+                self.ecart.add(rel_path)
+        console.print(Panel("List of evaluations in the cart"))
+        for eval_path in sorted(self.ecart):
+            console.print(f' "{eval_path}"')
+
     ## Undocumented actions for debugging and development, do not rely on the
     ## continued presence of any of these.
 
@@ -316,6 +405,35 @@ class EvaluationMixin:
         self.do_batches('aapb-collaboration-27-a')
         self.do_show('')
 
+    def do_t1(self, arg):
+        self.do_cd('0')
+        self.do_cd('0')
+        #self.do_tree('')
+        self.do_evaltree('')
+        self.do_evalshow('')
+
+    def do_eshow(self, arg):
+        p = self.shack.results_dir / self.shack.path
+        console.print(Panel('Evaluation results'))
+        for root, dirs, files in p.walk():
+            for fname in files:
+                if fname == 'eval-results.json':
+                    rel_path = Path(*root.parts[3:])
+                    # print(rel_path)
+                    # print(root, fname)
+                    print(f' {rel_path}')
+                    results = root / fname
+                    results_json = json.loads(results.read_text())
+                    # Print a table with the results
+                    #console.print(Panel('Evaluation report'))
+                    # eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
+                    # task, project, batch = Path(eval_path).parts
+                    # console.print(f' predictions  -  "{self.shack.path}"')
+                    # console.print(f' task         -  "{task}"')
+                    # console.print(f' project      -  "{project}"')
+                    # console.print(f' batch        -  "{batch}"')
+                    print_results(results_json)
+
     def do_t2(self, arg):
         self.do_search('app lid')
         self.do_goto('0')
@@ -325,7 +443,24 @@ class EvaluationMixin:
         self.do_tasks('TimeFrameLabeling')
         self.do_projects('spoken-lid')
         self.do_batches('mellon-slid-a')
+        self.do_labelmap('data/example-labelmap.json')
         self.do_show('')
+
+    def do_t3(self, arg):
+        self.do_home('')
+        self.do_cd('firered-spoken-lid/v0.2')
+        self.do_nl('')
+        self.do_evaluate_r('')
+
+    def do_t4(self, arg):
+        self.do_home('')
+        self.do_cd('whisper-spoken-lid/v2.0/04b65a93')
+        self.do_nl('')
+        self.do_evaluate('')
+
+    def do_t5(self, arg):
+        self.do_load('')
+        self.do_branch('evaluations 95-shack')
 
 
 class Shell(Cmd, EvaluationMixin):
@@ -351,6 +486,10 @@ class Shell(Cmd, EvaluationMixin):
         # Each time we got a couple of directories from a search we save it so we can
         # use it in the goto command.
         self.saved_directories = {}
+        # Each time we do the elist command we save the results so we can put them in
+        # the ecart with the ecart command. 
+        self.saved_elist = {}
+        self.ecart = set()
         # Access to the annotations and evaluations repositories
         self.annotations = None
         self.evaluations = None
@@ -475,10 +614,15 @@ class Shell(Cmd, EvaluationMixin):
             self.shack.history.reset()
             console.print('Command history was reset')
         else:
-            console.print(Panel(
-                'Command history for this shack, use !INT to rerun a command'))
-            for n, command in self.shack.get_history():
+            console.print(Panel('Command history'))
+            history = self.shack.get_history()
+            for n, command in history:
                  print(f' {n:2d}  {command}')
+            console.print('\n Use !INT to rerun a command.', style='italic')
+            if len(history) > 500:
+                console.print(
+                    '\n History for this shack has gotten rather big, consider '
+                    'running "history reset".', style='italic')
 
     def show_info(self):
         console.print(Panel("Shack settings and information"))
@@ -915,10 +1059,14 @@ class Shell(Cmd, EvaluationMixin):
 
 class EvaluationView():
 
-    """This is the current view on the annotation and evaluation repositories. It
-    containes data relevant to the evaluation-related commands in the shell. In
-    particular, this class stores the selected evaluation task, annotaton project
-    and batch.
+    """This is a view on all data relevant to evaluation-related commands in the
+    shell. It keeps a reference to the shack, the shell and the path in the
+    ClamShack and stores the selected evaluation task, annotaton project and batch
+    (as well as dictionaries of available tasks, projects and batches).
+
+    shell     --  an instance of Shell
+    shack     --  an instance of ClamShack
+    path      --  an instance of Path
 
     task      --  an instance of Task
     project   --  an instance of Project
@@ -939,7 +1087,7 @@ class EvaluationView():
 
     def __init__(self, shell: Shell):
         self.shell = shell
-        self._path = shell.shack.path
+        self.shack = shell.shack
         self._task = None
         self._project = None
         self._batch = None
@@ -949,7 +1097,7 @@ class EvaluationView():
 
     @property
     def path(self):
-        return self._path
+        return self.shack.path
 
     @property
     def task(self):
@@ -1012,7 +1160,7 @@ class EvaluationView():
 
     def reset(self):
         """Reset the selected project, batch and task."""
-        # using the hidden variables to bypass the type checking of the setters
+        # Use the hidden variables to bypass the type checking of the setters
         self._task = None
         self._project = None
         self._batch = None

@@ -74,7 +74,8 @@ class AnnotationRepository(utils.Repository):
         self.load()
 
     def load(self):
-        super().load()
+        self._load_readme()
+        self._load_branches()
         self._load_batches()
         self._load_projects()
 
@@ -216,8 +217,10 @@ class Project(utils.FileSystemNode):
         'scene-recognition': {
             'format': 'csv',
             'fields': ['at', 'scene-label', 'scene-subtype-label', 'transitional']},
-        
+
         'spoken-lid': {
+            # TODO: add a labels property, can be done automatically by parsing
+            # the gold data
             'format': 'csv',
             'fields': ['start', 'end', 'scene-label']},
 

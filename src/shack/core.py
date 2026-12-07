@@ -1,10 +1,12 @@
 import json
 import shutil
+import urllib
 from datetime import datetime
 from pathlib import Path
 from collections import defaultdict
 
 import mmif_storage
+from mmif.utils.workflow_helper import generate_workflow_identifier
 
 import shack.run
 
@@ -51,6 +53,7 @@ class ClamShack:
         self.app = None          # selected app for a batch job
         self.params_file = None  # input file used to set parameters
         self.params = {}         # run-time parameters
+        self.labelmap = {}       # label mapping for evaluation
 
     def create_directory_structure(self):
         """Create the directory scaffolding. The files are either just touched so
@@ -254,28 +257,34 @@ class ClamShack:
         process_id = shack.run.run_job(timestamp(), name, self)
         return process_id
 
-    def run_eval(self, annotations, view):
+    def run_eval(self, annotations, view, shell):
         gold_dir = annotations.path / 'projects' / view.project.name / 'golds'
         pred_dir = self.location / 'mmif' / self.path
         results_dir = (
-            self.location / 'evaluation' / 'results' / view._path /
+            self.location / 'evaluation' / 'results' / self.path /
             view.task.name / view.project.name / view.batch.name)
         if results_dir.exists():
             raise AlreadyDoneWarning('Already ran this evaluation', results_dir)
-        # TODO: need to add in the label mapping, now hard-coded as a hack, should
-        # be made available in the view or in another parameter
-        labelmap = {'en': 'English', 'es': 'Spanish', 'English': 'English', 'Spanish': 'Spanish'}
+        evaluator = self.run_eval_aux(gold_dir, pred_dir, results_dir, view)
+        return evaluator
+
+    def run_eval_aux(self, gold_dir, pred_dir, results_dir, view):
+        if results_dir.exists():
+            raise AlreadyDoneWarning('Already ran this evaluation', results_dir)
+        branch = view.shell.annotations.branch
         evaluator = view.task.evaluator(
              batchname=view.batch.name,
              gold_loc=str(gold_dir),
              pred_loc=str(pred_dir),
-             label_map=labelmap,
-             aapb_ann_commit='130-lid')
+             label_map=self.labelmap,
+             # making sure we don't just assume the main branch
+             aapb_ann_commit=branch)
         evaluator.calculate_metrics(by_guid=True)
         # Save data to appropriate paths in <shackname>/evaluation/results/<path>
         results_dir.mkdir(parents=True, exist_ok=True)
         evaluator.save_results(results_dir)
         return evaluator
+
 
     def reindex(self):
         """Recreate the MmifIndex. Should run this after jobs are completed."""
@@ -302,16 +311,17 @@ class ClamShack:
             ('jobs', len(self._jobs)),
             ('path', str(self.path)),
             ('clams_app', app),
-            ('parameters', self.params)]
+            ('parameters', self.params),
+            ('labelmap', self.labelmap)]
 
 
 class History:
 
     """Keep track of the command history for a ClamShack. Maintains an in-memory
-    dictionary in addition to the history file."""
+    dictionary in addition to the history file.
     
-    # TODO: maybe put a cap on the size or only print the last 50 (unless a number
-    # was given) or give warnings when the history becomes huge.
+    There is no cap on the size of the history, but the Shell will give a warning
+    when the history reaches a certain size."""
 
     def __init__(self, history_file: Path):
         """Initialize the history from a file."""
@@ -577,3 +587,72 @@ class Job:
             info.append((guid, t, result))
         return info
 
+
+class ShackBuilder:
+
+    """Class to build a shack from a directory of MMIF files."""
+
+    # TODO: 
+    # - Creation is now done in ClamShack and here, consolidate this?
+    # - The created assets list is not perfect, this is not a problem as long
+    #   as the shack created does not need access to the assets.
+    # - This should be tested more and may only work for simple cases.
+
+    def __init__(self, shack_path: Path):
+        """Creates the minimal directory structure for a shack."""
+        self.location = shack_path
+        self.document_locations = set()
+        for subdir in ('mmif', 'assets', 'sources', 'jobs'):
+            (self.location / subdir).mkdir(parents=True)
+        print(f'\nCreated proto shack at "{shack_path}"')
+
+    def add_mmif_files(self, mmif_directory: Path, max_files: int|None):
+        """Adds MMIF files from a directory. Walk through the directory looking
+        for MMIF files, create MMIF sources from the MMIF files, add the sources
+        and MMIF files to the shack and create a list of assets from the location
+        values."""
+        print(f'Using MMIF files from "{mmif_directory}"')
+        for root, dirs, _files in Path(mmif_directory).walk():
+            for d in dirs:
+                count = 0
+                for mmif_file in (root / d).iterdir():
+                    if not mmif_file.suffix == '.mmif':
+                        continue
+                    count += 1
+                    if max_files is not None and count > max_files:
+                        break
+                    self.add_mmif_file(mmif_file)
+        self.create_assets_list_from_locations()
+
+    def add_mmif_file(self, mmif_file: Path):
+        print(f'adding {mmif_file}')
+        with open(mmif_file, 'r') as fh:
+            data = json.load(fh)
+            for doc in data['documents']:
+                self.document_locations.add(doc['properties']['location'])
+            params = data['views'][0]['metadata'].get('parameters',{})
+            wfid = generate_workflow_identifier(mmif_file)
+            wfid_dir = self.location / 'mmif' / wfid 
+            wfid_dir.mkdir(parents=True, exist_ok=True)
+            mfile = wfid_dir / mmif_file.name
+            pfile = self.location / 'mmif' / f'{wfid}.json'
+            sfile = self.location / 'sources' / mmif_file.name
+            mfile.write_text(json.dumps(data, indent=2))
+            pfile.write_text(json.dumps(params, indent=2))
+            data['views'] = []
+            sfile.write_text(json.dumps(data, indent=2))
+
+    def create_assets_list_from_locations(self):
+        """Create an asset list from the locations in a rather simplistic way that
+        only deals with the few cases I looked at."""
+        assets_head = '/'
+        assets = set()
+        for loc in self.document_locations:
+            split = urllib.parse.urlsplit(loc)
+            if split.scheme:
+                assets_head = f'{split.scheme}://'
+            assets.add(Path(loc).name)
+        with open(self.location / 'assets' / 'list.txt', 'w') as fh:
+            fh.write(f'{assets_head}\n\n')
+            for a in sorted(assets):
+                fh.write(f'{a}\n')
