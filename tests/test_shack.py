@@ -52,7 +52,7 @@ def example_shell(tmpdir_factory):
 def create_temporary_shack(tmpdir_factory, name: str) -> ClamShack:
     """Utility method just for the tests. It creates an example shack with the
     given name under a temporary directory."""
-    shack_location = f'{str(tmpdir_factory.mktemp('shack'))}/{name}'
+    shack_location = f'{str(tmpdir_factory.mktemp("shack"))}/{name}'
     create_shack_example(shack_location)
     return ClamShack(shack_location, assets=None)
 

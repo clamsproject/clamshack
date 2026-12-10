@@ -3,8 +3,8 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "clamshack"
-version = "0.2.0.rc3"
+name = "clamshack-mv"
+version = "0.2.0.rc1"
 description = "Tool for running CLAMS applications and managing resulting MMIF files"
 readme = "README.md"
 requires-python = ">=3.12"

@@ -72,21 +72,21 @@ def parse_shack_arguments():
     parser = argparse.ArgumentParser(description="Open a ClamShack.")
     parser.add_argument(
         'dir', metavar='DIRECTORY', default='.',
-        help=("open the ClamShack in DIRECTORY"))
+        help=("location of the ClamShack"))
     return parser.parse_args()
 
 
 def parse_create_shack_arguments():
     parser = argparse.ArgumentParser(description="Create a ClamShack.")
     parser.add_argument(
-        'dir', type=pathlib.Path, metavar='DIRECTORY',
+        'dir', type=pathlib.Path, metavar='SHACK_DIR',
         help='directory where the Shack is created')
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
-        "--mmif", type=pathlib.Path, metavar='DIRECTORY',
+        "--mmif", type=pathlib.Path, metavar='MMIF_DIR',
         help="directory with MMIF files")
     group.add_argument(
-        "--assets", type=pathlib.Path,  metavar='FILE',
+        "--assets", type=pathlib.Path,  metavar='ASSETS_FILE',
         help="file with a list of assets")
     parser.add_argument(
         '--limit', type=int, metavar='INT',
@@ -97,6 +97,5 @@ def parse_create_shack_arguments():
 def parse_create_shack_example_arguments():
     parser = argparse.ArgumentParser(description="Create an example ClamShack")
     parser.add_argument(
-        'dir', nargs='?', metavar='DIRECTORY', default='example-shack',
-        help='directory where the shack is created, default is "example-shack"')
+        'dir', metavar='DIRECTORY', help='directory where the shack is created')
     return parser.parse_args()

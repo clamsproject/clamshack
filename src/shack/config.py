@@ -21,7 +21,8 @@ COMMANDS = {
     # general commands
 
     'help': (
-        'help\n help COMMAND',
+        'help'
+        '\n help COMMAND',
         'Print list of available commands or print help for a command.'),
 
     'history': (
@@ -40,7 +41,8 @@ COMMANDS = {
         ' path or by giving an index from the dir command.'),
 
     'up': (
-        'up\n up N',
+        'up'
+        '\n up N',
         'Go up one directory in the MMIF storage or go up N levels.'),
 
     'home': (
@@ -86,11 +88,15 @@ COMMANDS = {
         'Run a job under a unique name, assumes you selected an app.'),
 
     'jobs': (
-        'jobs\n jobs NAME',
+        'jobs'
+        '\n jobs NAME',
         'Print list of jobs or information from one job.'),
 
     'params': (
-        'params\n params reset\n params @FILE\n params PARAM=VALUE',
+        'params'
+        '\n params reset'
+        '\n params @FILE'
+        '\n params PARAM=VALUE',
         'Print all parameters, reset all parameters, load parameters from a JSON file'
         ' or add/change a parameter.'),
 
@@ -101,15 +107,17 @@ COMMANDS = {
     # evaluation related help
 
     'evaluate': (
-        'evaluate',
+        'evaluate [-r | --recursive]',
         'Run the evaluation using shack settings, including selected path, selected'
-        ' task, selected project and selected batch.'),
+        ' task, selected project and selected batch. With the --recursive option'
+        ' run the evaluation starting at the selected path and recursing down the'
+        ' MMIF tree.'),
 
     'evaluate_r': (
         'evaluate_r',
         'Run the evaluation using shack settings, selected task, selected project'
         ' and selected batch, starting at the selected path and recursing down the'
-        ' MMIF tree'),
+        ' MMIF tree.'),
 
     'load': (
         'load'
@@ -143,11 +151,37 @@ COMMANDS = {
         'List all tasks in the evaluation repository or select a task using'
         ' the task name or its index in the task dictionary.'),
 
+    'etree': (
+        'etree',
+        'Show the evaluation tree under the current working directory.'),
+
+    'elist': (
+        'elist',
+        'Show all evaluations starting at the current working directory.'),
+
+    'ecart': (
+        'ecart'
+        '\n ecart reset'
+        '\n ecart INT+',
+        'Show all evaluations in the cart, reset the cart, or add evaluations'
+        ' to the cart using indices corresponding to the indices in the elist'
+        ' command.'),
+
+    'eshow': (
+        'eshow',
+        'Show all evaluations starting in the current working directory. If the'
+        ' ecart is not empty then show all evaluations in the cart.'),
+
     # viewing
 
     'show': (
-        'show\n show error\n show errors',
-        'Show current ClamShack settings, show the last error or show all errors.'),
+        'show'
+        '\n show (error | errors)'
+        '\n show (task | project | batch) INT?',
+        'Show current ClamShack settings if there are no arguments. Show the last'
+        ' error or all errors with the error and errors arguments. And with the'
+        ' task, project and batch argument show the selected task, project or'
+        ' batch or the one indicated by the integer.'),
 
     'describe': (
         'describe INT',

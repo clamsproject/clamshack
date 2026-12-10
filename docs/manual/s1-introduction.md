@@ -6,7 +6,7 @@ Using the ClamShack and its ClamShell command line interface.
 | [**introduction**](s1-introduction.md)
 | [assets](s2-assets.md)
 | [workflows](s3-workflows.md)
-| [evaluation](s4evaluation.md)
+| [evaluation](s4-evaluation.md)
 | [other](s5-other.md)
 ]
 
@@ -16,24 +16,50 @@ The ClamShack and the ClamShell together form a tool for running CLAMS applicati
 
 ### Requirements and Installation
 
-This requires Python 3.12 or later and the `mmif-storage` and `rich` modules. The easiest way to install is to use:
+The basic version requires Python 3.12 or later and the `mmif-storage` and `rich` packages, the full version also requires the `clams-evaluation` package. The easiest way to install is to use one of:
 
 ```bash
 pip install clamshack
+pip install clamshack[evaluation]
 ```
 
+This release candidate of the ClamShack is awaiting a new release of the clams-utils package. While waiting we need to get that package ourselves and check out a particular branch:
+
+```bash
+git clone https://github.com/clamsproject/clams-utils
+cd clams-utils
+git checkout 5-retriever
+```
+
+And do an extra install from the clamshack repository (assuming it is a sister of the clams-utils directory):
+
+```bash
+cd ../clamshack
+pip install -e ../clams-utils
+```
 
 ### Using the Shack and the Shell
 
-To **create** a shack using the example assets list:
+To **create** a shack you need an assets list or a directory with MMIF files:
 
 ```bash
-shack-create --dir <DIRECTORY> --assets <ASSETS_FILE>
+shack-create --assets <ASSETS_FILE> <SHACK_DIRECTORY> 
+shack-create --mmif <MMIF_DIRECTORY> <SHACK_DIRECTORY>
 ```
 
-This creates a new directory and initializes a Shack in it, if the directory already exists then the code will exit with a warning. See the [assets section](#assets) for a description of the assets file
+This creates a new directory and initializes a Shack in it, if the directory already exists then the code will exit with a warning. The assets list contains a list of paths of video and text assets on the local disk, see the [assets section](#assets) for a description of the assets file. The assets list is imported into the shack and for each asset a MIF source file is created, but the assets themselves remain external to the Shack. 
 
-To **open** an already existing Shack:
+If you create a Shack from a directory of MMIF files then an assets list will be created from the files and imported into the Shack. Use this way of initializing a Shack if you have results of prior CLAMS processing and want to put those results under Shack control.
+
+You can also create an example shack with
+
+```bash
+shack-create-exampe <SHACK_DIRECTORY>
+```
+
+This creates a small example shack with some minimal processing results from the SWT (scenes with text) and Captioner CLAMS apps.
+
+To **open** an existing Shack:
 
 ```bash
 shack --dir <DIRECTORY>

@@ -75,16 +75,19 @@ class EvaluationMixin:
     def load_annotations(self, location: str):
         """Load the annotations and give the view the full dictionaries of projects
         and batches."""
+        console.print(f' ... loading the repository in "{location}"')
         self.annotations = AnnotationRepository(location)
+        console.print(' ... loading the annotation projects')
         self.view.projects = self.annotations.get_projects()
+        console.print(' ... loading the annotation batches')
         self.view.batches = self.annotations.get_batches()
-        print(f' Loaded annotation repository in "{location}"')
 
     def load_evaluations(self, location: str):
         """Load the evaluations and give the view the full task dictionary."""
+        console.print(f' ... loading the repository in "{location}"')
         self.evaluations = EvaluationRepository(location)
+        console.print(' ... loading the evaluation tasks')
         self.view.tasks = self.evaluations.get_tasks()
-        print(f' Loaded evaluation repository in "{location}"')
 
     def show_project(self, args):
         if len(args) == 1:
@@ -174,6 +177,18 @@ class EvaluationMixin:
         batch = self.annotations.get_batch(batch_name)
         self.view.batch = batch
         return batch
+
+    def set_elist(self):
+        mmif_cwd = self.shack.mmif_dir / self.shack.path
+        eval_cwd = self.shack.results_dir / self.shack.path
+        edirs = {}
+        count = 0
+        for root, dirs, files in eval_cwd.walk():
+            results = root / 'eval-results.json'
+            if results.is_file():
+                edirs[count] = root
+                count += 1
+        self.saved_elist = edirs
 
     def do_load(self, arg):
         """Load the annnotation or evaluation repository from the given directory.
@@ -293,64 +308,52 @@ class EvaluationMixin:
     def do_evaluate(self, arg):
         """Run an evaluation. First ask the shack to run the evaluation and save
         all evaluation data. Then display a summary of the results."""
-        try:
-            evaluator = self.shack.run_eval(self.annotations, self.view, self)
-            results_json = json.loads(evaluator.write_results())
-        except AlreadyDoneWarning as e:
-            warning('Already ran this evaluation, showing previously computed results')
-            results = Path(e.results_directory) / 'eval-results.json'
-            results_json = json.loads(results.read_text())
-        # Print a table with the results
-        console.print(Panel('Evaluation report'))
-        eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
-        task, project, batch = Path(eval_path).parts
-        console.print(f' predictions  -  "{self.shack.path}"')
-        console.print(f' task         -  "{task}"')
-        console.print(f' project      -  "{project}"')
-        console.print(f' batch        -  "{batch}"')
-        print_results(results_json)
-
-
-    def do_evaluate_r(self, arg):
-
-        def adjust_pred_dir(shack: ClamShack, pred_path: Path) -> Path:
-            """Return the predicates path but with the mmif_dir prefix from the
-            shack stripped off."""
-            prefix_length = len(shack.mmif_dir.parts)
-            return Path(*pred_path.parts[prefix_length:])
-
-        def eval_info(message: str):
-            console.print(f' {message}\n', style='italic')
-
-        mmif_directory = self.shack.mmif_dir / self.shack.path
-        for root, _dirs, _files in mmif_directory.walk():
-            if len(root.name) == 32 and (root.parent / f'{root.name}.json').is_file():
-                # print('\n...', root)
-                adjusted_root = adjust_pred_dir(self.shack, root)
-                gold_dir = self.annotations.path / 'projects' / self.view.project.name / 'golds'
-                pred_dir = self.shack.mmif_dir / adjusted_root
-                results_dir = (
-                    self.shack.location / 'evaluation' / 'results' / adjusted_root /
-                    self.view.task.name / self.view.project.name / self.view.batch.name)
-                if results_dir.exists():
-                    eval_info(f'Already evaluated "{adjusted_root}".')
-                    continue
-                try:
-                    eval_info(f'Evaluating "{adjusted_root}".')
-                    evaluator = self.shack.run_eval_aux(
-                        gold_dir, pred_dir, results_dir, self.view)
-                    results_json = json.loads(evaluator.write_results())
-                except ValueError:
-                    eval_info(f'No appropriate MMIF files in "{gold_dir}"')
-                except AlreadyDoneWarning as e:
-                    # This is redundant because of the test above, but may want to start
-                    # using this again.
-                    eval_info(f'Already evaluated "{adjusted_root}".')
-
+        if not arg:
+            try:
+                evaluator = self.shack.run_eval(self.annotations, self.view, self)
+                results_json = json.loads(evaluator.write_results())
+            except AlreadyDoneWarning as e:
+                warning('Already ran this evaluation, showing previously computed results')
+                results = Path(e.results_directory) / 'eval-results.json'
+                results_json = json.loads(results.read_text())
+            # Print a table with the results
+            console.print(Panel('Evaluation report'))
+            eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
+            task, project, batch = Path(eval_path).parts
+            console.print(f' predictions  -  "{self.shack.path}"')
+            console.print(f' task         -  "{task}"')
+            console.print(f' project      -  "{project}"')
+            console.print(f' batch        -  "{batch}"')
+            print_results(results_json)
+        elif arg in ('-r', '--recursive'):
+            mmif_directory = self.shack.mmif_dir / self.shack.path
+            for root, _dirs, _files in mmif_directory.walk():
+                if len(root.name) == 32 and (root.parent / f'{root.name}.json').is_file():
+                    # print('\n...', root)
+                    adjusted_root = adjust_pred_dir(self.shack, root)
+                    gold_dir = self.annotations.path / 'projects' / self.view.project.name / 'golds'
+                    pred_dir = self.shack.mmif_dir / adjusted_root
+                    results_dir = (
+                        self.shack.location / 'evaluation' / 'results' / adjusted_root /
+                        self.view.task.name / self.view.project.name / self.view.batch.name)
+                    if results_dir.exists():
+                        print_italics(f'Already evaluated "{adjusted_root}".')
+                        continue
+                    try:
+                        print_italics(f'Evaluating "{adjusted_root}".')
+                        evaluator = self.shack.run_eval_aux(
+                            gold_dir, pred_dir, results_dir, self.view)
+                        results_json = json.loads(evaluator.write_results())
+                    except ValueError:
+                        print_italics(f'No appropriate MMIF files in "{gold_dir}"')
+                    except AlreadyDoneWarning as e:
+                        # This clause is redundant because of the test above, but may
+                        # want to start using this again.
+                        print_italics(f'Already evaluated "{adjusted_root}".')
 
     def do_etree(self, arg):
         # TODO: fold into do_show()?
-        # TODO: with etree the wrong path elements are abbreviated
+        # TODO: with etree the wrong path elements are abbreviated 
         path = self.shack.results_dir / self.shack.path
         if path.is_dir():
             t = get_tree(self.shack.results_dir / self.shack.path)
@@ -358,21 +361,10 @@ class EvaluationMixin:
             self.do_nl('')
             console.print(t)
 
-    def do_el(self, arg):
-        self.do_elist(arg)
-
     def do_elist(self, arg):
-        mmif_cwd = self.shack.mmif_dir / self.shack.path
-        eval_cwd = self.shack.results_dir / self.shack.path
-        edirs = {}
-        count = 0
-        for root, dirs, files in eval_cwd.walk():
-            results = root / 'eval-results.json'
-            if results.is_file():
-                edirs[count] = root
-                count += 1
-        self.saved_elist = edirs
+        self.set_elist()
         console.print(Panel("List of evaluations at the current path"))
+        edirs = self.saved_elist
         for c in sorted(edirs):
             path = Path(*edirs[c].parts[len(self.shack.results_dir.parts):])
             console.print(f' {c:2d}: "{path}"') 
@@ -383,16 +375,54 @@ class EvaluationMixin:
             console.print(Panel("Emptied the cart"))
             return
         if not self.saved_elist:
-            self.do_elist('')
+            self.set_elist()
         edir_keys = [int(k) for k in arg.split()]
         for key in edir_keys:
             path = self.saved_elist.get(key)
             if path is not None:
-                rel_path = Path(*path.parts[len(self.shack.results_dir.parts):])
+                rel_path = Path(*path.parts[len(self.shack.location.parts):])
                 self.ecart.add(rel_path)
+            else:
+                warning(
+                    f'There is no evaluation for index {key},'
+                    ' type "elist" to see all available evaluations')
         console.print(Panel("List of evaluations in the cart"))
         for eval_path in sorted(self.ecart):
             console.print(f' "{eval_path}"')
+
+    def do_eshow(self, arg):
+        results = []
+        if self.ecart:
+            for path in self.ecart:
+                results_file = self.shack.location / path / 'eval-results.json'
+                results.append((path, results_file))
+        else:
+            p = self.shack.results_dir / self.shack.path
+            for root, dirs, files in p.walk():
+                for fname in files:
+                    if fname == 'eval-results.json':
+                        # remove the shack location from the path
+                        rel_path = Path(*root.parts[len(self.shack.location.parts):])
+                        results.append((rel_path, root / fname))
+        console.print(Panel('Evaluation results'))
+        # console.print(results)
+        if arg == '-v':
+            for path, results_file in results:
+                results_json = json.loads(results_file.read_text())
+                print(f' {path}')
+                print_results(results_json)
+        else:
+            paths = []
+            results_summary = []
+            for count, (path, results_file) in enumerate(results):
+                paths.append(path)
+                results_json = json.loads(results_file.read_text())
+                results_summary.append([
+                    count,
+                    results_json['MAC_AVG_P']['0'],
+                    results_json['MAC_AVG_R']['0'],
+                    results_json['MAC_AVG_F']['0']])
+            print_results_summary(paths, results_summary)
 
     ## Undocumented actions for debugging and development, do not rely on the
     ## continued presence of any of these.
@@ -412,34 +442,12 @@ class EvaluationMixin:
         self.do_evaltree('')
         self.do_evalshow('')
 
-    def do_eshow(self, arg):
-        p = self.shack.results_dir / self.shack.path
-        console.print(Panel('Evaluation results'))
-        for root, dirs, files in p.walk():
-            for fname in files:
-                if fname == 'eval-results.json':
-                    rel_path = Path(*root.parts[3:])
-                    # print(rel_path)
-                    # print(root, fname)
-                    print(f' {rel_path}')
-                    results = root / fname
-                    results_json = json.loads(results.read_text())
-                    # Print a table with the results
-                    #console.print(Panel('Evaluation report'))
-                    # eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
-                    # task, project, batch = Path(eval_path).parts
-                    # console.print(f' predictions  -  "{self.shack.path}"')
-                    # console.print(f' task         -  "{task}"')
-                    # console.print(f' project      -  "{project}"')
-                    # console.print(f' batch        -  "{batch}"')
-                    print_results(results_json)
-
     def do_t2(self, arg):
         self.do_search('app lid')
         self.do_goto('0')
         self.do_load('../aapb/aapb-annotations')
         self.do_load('../aapb/aapb-evaluations')
-        self.do_branch('annotations 130-lid')
+        #self.do_branch('annotations 130-lid')
         self.do_tasks('TimeFrameLabeling')
         self.do_projects('spoken-lid')
         self.do_batches('mellon-slid-a')
@@ -1180,6 +1188,17 @@ def get_measure(measures: dict, measure: str):
     return 'NaN' if val is None else f'{val:3.2f}'
 
 
+def adjust_pred_dir(shack: ClamShack, pred_path: Path) -> Path:
+    """Return the predicates path but with the mmif_dir prefix from the
+    shack stripped off."""
+    prefix_length = len(shack.mmif_dir.parts)
+    return Path(*pred_path.parts[prefix_length:])
+
+
+def print_italics(message: str):
+    console.print(f'{message}', style='italic')
+
+
 def print_results(results_json: dict):
     table = results_table()
     vals = {}
@@ -1196,6 +1215,16 @@ def print_results(results_json: dict):
         fscore = get_measure(measures, 'F')
         table.add_row(label, precision, recall, fscore)
     console.print(table)
+
+
+def print_results_summary(paths: list, results: list):
+    table = results_table(header='path')
+    for n, p, r, f in results:
+        table.add_row(str(n), f'{p:3.2f}', f'{r:3.2f}', f'{f:3.2f}')
+    console.print(table)
+    for n, path in enumerate(paths):
+        adjusted_path = Path(*path.parts[2:])
+        console.print(f' {str(n)}: {adjusted_path}')
 
 
 def projects_table() -> Table:
@@ -1220,9 +1249,9 @@ def batches_table() -> Table:
     return table
 
 
-def results_table() -> Table:
+def results_table(header='label') -> Table:
     table = Table(
-        Column(header='label', justify='left'),
+        Column(header=header, justify='left'),
         Column(header='P', justify='right'),
         Column(header='R', justify='right'),
         Column(header='F1', justify='right'),
