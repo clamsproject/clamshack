@@ -23,20 +23,8 @@ pip install clamshack
 pip install clamshack[evaluation]
 ```
 
-This release candidate of the ClamShack is awaiting a new release of the clams-utils package. While waiting we need to get that package ourselves and check out a particular branch:
+With the first install your ClamShack will not be able to do use much of the functionality needed for running an evaluation and you will at times see unintuitive behavior or warnings. It is on the whish list to streamline this.
 
-```bash
-git clone https://github.com/clamsproject/clams-utils
-cd clams-utils
-git checkout 5-retriever
-```
-
-And do an extra install from the clamshack repository (assuming it is a sister of the clams-utils directory):
-
-```bash
-cd ../clamshack
-pip install -e ../clams-utils
-```
 
 ### Using the Shack and the Shell
 

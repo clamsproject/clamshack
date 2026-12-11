@@ -4,18 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "clamshack-mv"
-version = "0.2.0.rc1"
+version = "0.2.0.rc2"
 description = "Tool for running CLAMS applications and managing resulting MMIF files"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "mmif-storage==0.2.1",
+    "mmif-storage==0.2.2",
     "rich>=15.0.0",
     "GitPython==3.2.*"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
-evaluation = ["clams-evaluation-mv==0.1.0.rc2"]
+evaluation = ["clams-evaluation-mv==0.1.0.rc3"]
 
 [project.scripts]
 shack = "shack:start_shack"

@@ -298,9 +298,13 @@ class EvaluationMixin:
             print_panel_text_table('Annotation batches', text, table)
 
     def do_labelmap(self, arg):
-        with open(arg) as fh:
-            labelmap = json.load(fh)
-            self.shack.labelmap = labelmap
+        try:
+            with open(arg) as fh:
+                labelmap = json.load(fh)
+                self.shack.labelmap = labelmap
+                console.print(labelmap)
+        except FileNotFoundError:
+            warning(f'File "{arg}" does not exist')
 
     def do_reset(self, arg):
         self.view.reset()
@@ -1224,7 +1228,7 @@ def print_results_summary(paths: list, results: list):
     console.print(table)
     for n, path in enumerate(paths):
         adjusted_path = Path(*path.parts[2:])
-        console.print(f' {str(n)}: {adjusted_path}')
+        print(f' {str(n)}: {adjusted_path}')
 
 
 def projects_table() -> Table:
