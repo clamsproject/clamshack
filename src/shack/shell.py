@@ -159,6 +159,15 @@ class EvaluationMixin:
             console.print(' Gold data specifications', style='bold')
             console.print(table)
 
+    def show_eval_dribble(self):
+        view = self.view
+        eval_path = f'{view.task.name}/{view.project.name}/{view.batch.name}'
+        task, project, batch = Path(eval_path).parts
+        console.print(f' predictions  -  "{self.shack.path}"')
+        console.print(f' task         -  "{task}"')
+        console.print(f' project      -  "{project}"')
+        console.print(f' batch        -  "{batch}"')
+
     def select_project(self, identifier: str) -> Project:
         """Select a project, store it in the view and return it. The identifier
         can be a name like 'scene-recognition' or a key in the view's projects
@@ -233,7 +242,7 @@ class EvaluationMixin:
             print(f' Selected task "{task_name}"')
         else:
             # TODO: maybe print this as a table, like the batches (although in this
-            # case ther eis no extra information to display).
+            # case there is no extra information to display).
             print_dictionary(self.view.tasks, 'Annotation tasks')
 
     def do_projects(self, arg):
@@ -286,9 +295,6 @@ class EvaluationMixin:
                 text = ('List of annotation batches for this project, with '
                         'number of annotated files per batch.')
             identifiers = self.shack.identifiers
-            # TODO: these should be removed
-            #identifiers.append('cpb-aacip-0009a7e5474')
-            #identifiers.append('cpb-aacip-507-930ns0mg7g')
             table = batches_table()
             for batch_id, batch_name in batches.items():
                 batch_name = self.view.batches[batch_id]
@@ -298,23 +304,42 @@ class EvaluationMixin:
             print_panel_text_table('Annotation batches', text, table)
 
     def do_labelmap(self, arg):
-        try:
-            with open(arg) as fh:
-                labelmap = json.load(fh)
-                self.shack.labelmap = labelmap
-                console.print(labelmap)
-        except FileNotFoundError:
-            warning(f'File "{arg}" does not exist')
+        # TODO: this is very similar to what happens in do_params(), refactor
+        args = arg.split()
+        if len(args) >= 1:
+            if args[0] == 'reset':
+                self.shack.labelmap_file = None
+                self.shack.labelmap = {}
+            # loading a file with "params @FILENAME"
+            elif args[0].startswith('@'):
+                fname = args[0][1:].strip()
+                try:
+                    with open(fname) as fh:
+                        labelmap = json.load(fh)
+                        self.shack.labelmap_file = fname
+                        self.shack.labelmap = labelmap
+                except FileNotFoundError:
+                    print(f'There is no file "{fname}"')
+                except json.decoder.JSONDecodeError:
+                    print(f'No valid JSON in {fname}')
+            elif '=' in args[0]:
+                label1, label2 = args[0].split('=', 1)
+                self.shack.labelmap[label1] = label2
+            else:
+                print('Wrong use of labelmap command')
+                return
+        console.print(self.shack.labelmap)
 
     def do_reset(self, arg):
         self.view.reset()
 
     def do_evaluate(self, arg):
-        """Run an evaluation. First ask the shack to run the evaluation and save
-        all evaluation data. Then display a summary of the results."""
+        """Run an evaluation. Ask the shack to run the evaluation and save all
+        evaluation data. In regular mode display a summary of the results, but
+        don't display when running recursively."""
         if not arg:
             try:
-                evaluator = self.shack.run_eval(self.annotations, self.view, self)
+                evaluator = self.shack.run_eval(self.view)
                 results_json = json.loads(evaluator.write_results())
             except AlreadyDoneWarning as e:
                 warning('Already ran this evaluation, showing previously computed results')
@@ -322,38 +347,29 @@ class EvaluationMixin:
                 results_json = json.loads(results.read_text())
             # Print a table with the results
             console.print(Panel('Evaluation report'))
-            eval_path = f'{self.view.task.name}/{self.view.project.name}/{self.view.batch.name}'
-            task, project, batch = Path(eval_path).parts
-            console.print(f' predictions  -  "{self.shack.path}"')
-            console.print(f' task         -  "{task}"')
-            console.print(f' project      -  "{project}"')
-            console.print(f' batch        -  "{batch}"')
+            self.show_eval_dribble()
             print_results(results_json)
         elif arg in ('-r', '--recursive'):
             mmif_directory = self.shack.mmif_dir / self.shack.path
             for root, _dirs, _files in mmif_directory.walk():
                 if len(root.name) == 32 and (root.parent / f'{root.name}.json').is_file():
-                    # print('\n...', root)
                     adjusted_root = adjust_pred_dir(self.shack, root)
-                    gold_dir = self.annotations.path / 'projects' / self.view.project.name / 'golds'
-                    pred_dir = self.shack.mmif_dir / adjusted_root
-                    results_dir = (
+                    projects_path = self.annotations.path / 'projects'
+                    self.view.gold_dir = projects_path / self.view.project.name / 'golds'
+                    self.view.pred_dir = self.shack.mmif_dir / adjusted_root
+                    self.view.eval_dir = (
                         self.shack.location / 'evaluation' / 'results' / adjusted_root /
                         self.view.task.name / self.view.project.name / self.view.batch.name)
-                    if results_dir.exists():
-                        print_italics(f'Already evaluated "{adjusted_root}".')
-                        continue
                     try:
-                        print_italics(f'Evaluating "{adjusted_root}".')
-                        evaluator = self.shack.run_eval_aux(
-                            gold_dir, pred_dir, results_dir, self.view)
+                        print_italics(f'Evaluating "{adjusted_root}"')
+                        evaluator = self.shack.run_eval(self.view)
                         results_json = json.loads(evaluator.write_results())
                     except ValueError:
-                        print_italics(f'No appropriate MMIF files in "{gold_dir}"')
+                        print_italics(f'... no appropriate MMIF files in "{gold_dir}"')
                     except AlreadyDoneWarning as e:
                         # This clause is redundant because of the test above, but may
                         # want to start using this again.
-                        print_italics(f'Already evaluated "{adjusted_root}".')
+                        print_italics(f'... already evaluated these predictions')
 
     def do_etree(self, arg):
         # TODO: fold into do_show()?
@@ -408,9 +424,9 @@ class EvaluationMixin:
                         # remove the shack location from the path
                         rel_path = Path(*root.parts[len(self.shack.location.parts):])
                         results.append((rel_path, root / fname))
-        console.print(Panel('Evaluation results'))
         # console.print(results)
         if arg == '-v':
+            console.print(Panel('Evaluation results'))
             for path, results_file in results:
                 results_json = json.loads(results_file.read_text())
                 print(f' {path}')
@@ -426,7 +442,9 @@ class EvaluationMixin:
                     results_json['MAC_AVG_P']['0'],
                     results_json['MAC_AVG_R']['0'],
                     results_json['MAC_AVG_F']['0']])
-            print_results_summary(paths, results_summary)
+            if results_summary:
+                console.print(Panel('Evaluation results'))
+                print_results_summary(paths, results_summary)
 
     ## Undocumented actions for debugging and development, do not rely on the
     ## continued presence of any of these.
@@ -443,12 +461,13 @@ class EvaluationMixin:
         self.do_cd('0')
         self.do_cd('0')
         #self.do_tree('')
-        self.do_evaltree('')
-        self.do_evalshow('')
+        self.do_etree('')
+        self.do_eshow('')
 
     def do_t2(self, arg):
-        self.do_search('app lid')
+        self.do_search('app whisper')
         self.do_goto('0')
+        self.do_up('')
         self.do_load('../aapb/aapb-annotations')
         self.do_load('../aapb/aapb-evaluations')
         #self.do_branch('annotations 130-lid')
@@ -517,7 +536,6 @@ class Shell(Cmd, EvaluationMixin):
 
     def default(self, line):
         """This applies if no command was recognized."""
-        # NOTE: a potential problem is that both shells now have the same defaults
         if line == 'c':
             pass
         elif line in ("q", "EOF"):
@@ -575,6 +593,7 @@ class Shell(Cmd, EvaluationMixin):
         unexpected errors. Known errors and warnings should be dealt with directly
         in the do_x() methods themselves."""
         try:
+            #print(f'>>> onecmd {line}')
             return super().onecmd(line)
         except Exception as e:
             warning(
@@ -773,8 +792,11 @@ class Shell(Cmd, EvaluationMixin):
                 warning(f'Selection does not exist')
 
     def do_register(self, arg):
-        result = self.shack.register(arg)
-        print(result)
+        try:
+            result = self.shack.register(arg)
+            print(result)
+        except ShackError as e:
+            warning(e)
 
     def do_jobs(self, arg):
         if arg:
@@ -1013,7 +1035,7 @@ class Shell(Cmd, EvaluationMixin):
         # deprecated.
         print()
 
-    ## Undocumented actions for debugging and development, do not rely on the 
+    ## Undocumented actions for debugging and development, do not rely on the
     ## continued presence of any of these.
 
     def do_s(self, arg):
@@ -1074,7 +1096,8 @@ class EvaluationView():
     """This is a view on all data relevant to evaluation-related commands in the
     shell. It keeps a reference to the shack, the shell and the path in the
     ClamShack and stores the selected evaluation task, annotaton project and batch
-    (as well as dictionaries of available tasks, projects and batches).
+    (as well as dictionaries of available tasks, projects and batches). It also
+    has variables to store paths for gold data, system predictions and results.
 
     shell     --  an instance of Shell
     shack     --  an instance of ClamShack
@@ -1095,6 +1118,11 @@ class EvaluationView():
         a dictionary mapping indices to batch names, will change depending on what
         task and project are selected
 
+    gold_dir, pred_dir, eval_dir
+        input and output directories for evaluation, these can be set by the calling
+        function, but if they are not set defaults will be calculated from the state
+        of the shack
+    
     """
 
     def __init__(self, shell: Shell):
@@ -1106,6 +1134,9 @@ class EvaluationView():
         self.tasks = {}
         self.projects = {}
         self.batches = {}
+        self._gold_dir = None
+        self._pred_dir = None
+        self._eval_dir = None
 
     @property
     def path(self):
@@ -1156,6 +1187,47 @@ class EvaluationView():
     @property
     def project_name(self):
         return '' if self.project is None else self.project.name        
+
+    @property
+    def gold_dir(self):
+        """Returns the stored directory for gold files, or calculates a default
+        value from the shack settings.""" 
+        if self._gold_dir is not None:
+            return self._gold_dir
+        else:
+            return self.shell.annotations.path / 'projects' / self.project.name / 'golds'
+ 
+    @gold_dir.setter
+    def gold_dir(self, value):
+        self._gold_dir = value
+
+    @property
+    def pred_dir(self):
+        """Returns the stored directory for pred files, or calculates a default
+        value from the shack settings.""" 
+        if self._pred_dir is not None:
+            return self._pred_dir
+        else:
+            return self.shack.location / 'mmif' / self.shack.path
+
+    @pred_dir.setter
+    def pred_dir(self, value):
+        self._pred_dir = value
+
+    @property
+    def eval_dir(self):
+        """Returns the stored directory for result files, or calculates a default
+        value from the shack and view settings.""" 
+        if self._eval_dir is not None:
+            return self._eval_dir
+        else:
+            return (
+                self.shack.location / 'evaluation' / 'results' / self.shack.path /
+                self.task.name / self.project.name / self.batch.name)
+
+    @eval_dir.setter
+    def eval_dir(self, value):
+        self._eval_dir = value
 
     def as_table(self):
         # TODO: hook this up with the EvaluationShell.do_show() method
@@ -1222,9 +1294,14 @@ def print_results(results_json: dict):
 
 
 def print_results_summary(paths: list, results: list):
+    def as_string(val):
+        if isinstance(val, float):
+            return f'{p:3.2f}'
+        else:
+            return str(val)
     table = results_table(header='path')
     for n, p, r, f in results:
-        table.add_row(str(n), f'{p:3.2f}', f'{r:3.2f}', f'{f:3.2f}')
+        table.add_row(str(n), as_string(p), as_string(r), as_string(f))
     console.print(table)
     for n, path in enumerate(paths):
         adjusted_path = Path(*path.parts[2:])

@@ -1,6 +1,6 @@
 """
 
-Assorted utilities for the core code and the cli code.
+Assorted utilities for the core code and the shell code.
 
 """
 

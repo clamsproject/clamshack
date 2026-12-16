@@ -8,8 +8,9 @@ from mmif import Mmif
 from mmif_storage.errors import StorageWarning
 from mmif_storage.storage import upload_mmif
 
-from shack.cli import ClamShack, timestamp
+from shack import ClamShack
 from shack.run import ClamsApp
+from shack.utils import timestamp
 
 
 def main(args):

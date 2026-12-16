@@ -14,7 +14,7 @@ import mmif_storage
 
 from shack.core import ClamShack, ShackBuilder, ShackError, AlreadyDoneWarning
 from shack.core import History, Assets, MmifIndex, Job
-from shack.cli import Shell
+from shack.shell import Shell
 from shack.run import ClamsApp
 
 

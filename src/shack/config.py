@@ -3,8 +3,9 @@ messages = { 'bye': 'Bye bye sailor'}
 
 
 # Names of tasks defined in the aapb-evaluations repository.
-# NamedEntityGrounding is commented out because it uses an older evaluation approach
-# that does not involve a subclass of ClamsAAPBEvaluationTask for evaluation.
+# NamedEntityGrounding is commented out because it uses an older evaluation
+# approach that does not involve a subclass of ClamsAAPBEvaluationTask for
+# evaluation.
 TASKS = {
     'AutomaticSpeechRecognition',
     'ForcedAlignment',
@@ -66,7 +67,7 @@ COMMANDS = {
     'dirs': (
         'dirs [-d] [-s]',
         'Print the directories at the current path. With the -d option three levels'
-        ' in the directory strructure are printed. With the -s option perviously'
+        ' in the directory structure are printed. With the -s option perviously'
         ' saved directories are printed.'),
 
     'files': (
@@ -113,12 +114,6 @@ COMMANDS = {
         ' run the evaluation starting at the selected path and recursing down the'
         ' MMIF tree.'),
 
-    'evaluate_r': (
-        'evaluate_r',
-        'Run the evaluation using shack settings, selected task, selected project'
-        ' and selected batch, starting at the selected path and recursing down the'
-        ' MMIF tree.'),
-
     'load': (
         'load'
         '\n load DIRECTORY',
@@ -126,8 +121,12 @@ COMMANDS = {
         ' is given it will try to find the repositories in some common locations.'),
 
     'labelmap': (
-        'labelmap FILE',
-        'Load the labelmap from the given file.'),
+        'labelmap',
+        '\n labelmap reset',
+        '\n labelmap @FILE',
+        '\n labelmap LABEL1=LABEL2',
+        'Print all label mappings, reset the label mappings, load the mappings from'
+        ' the given JSON file, or add/change a label mapping.'),
 
     'branch': (
         'branch "annotations"|"evaluations" BRANCH_NAME',

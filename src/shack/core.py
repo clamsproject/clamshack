@@ -1,3 +1,4 @@
+import os
 import json
 import shutil
 import urllib
@@ -50,10 +51,11 @@ class ClamShack:
         self._jobs = [p for p in self.jobs_dir.iterdir() if p.suffix == '.txt']
         self.history = History(self.history_file)
         self.apps = shack.run.APPS
-        self.app = None          # selected app for a batch job
-        self.params_file = None  # input file used to set parameters
-        self.params = {}         # run-time parameters
-        self.labelmap = {}       # label mapping for evaluation
+        self.app = None            # selected app for a batch job
+        self.params_file = None    # input file used to set parameters
+        self.params = {}           # run-time parameters
+        self.labelmap_file = None  # input file used to set label mappings
+        self.labelmap = {}         # label mapping for evaluation
 
     def create_directory_structure(self):
         """Create the directory scaffolding. The files are either just touched so
@@ -257,34 +259,23 @@ class ClamShack:
         process_id = shack.run.run_job(timestamp(), name, self)
         return process_id
 
-    def run_eval(self, annotations, view, shell):
-        gold_dir = annotations.path / 'projects' / view.project.name / 'golds'
-        pred_dir = self.location / 'mmif' / self.path
-        results_dir = (
-            self.location / 'evaluation' / 'results' / self.path /
-            view.task.name / view.project.name / view.batch.name)
-        if results_dir.exists():
-            raise AlreadyDoneWarning('Already ran this evaluation', results_dir)
-        evaluator = self.run_eval_aux(gold_dir, pred_dir, results_dir, view)
-        return evaluator
-
-    def run_eval_aux(self, gold_dir, pred_dir, results_dir, view):
-        if results_dir.exists():
-            raise AlreadyDoneWarning('Already ran this evaluation', results_dir)
-        branch = view.shell.annotations.branch
+    def run_eval(self, view):
+        """Get the evaluator from the selected task, run the metrics and save the
+        results to a directory on the shack."""
+        if view.eval_dir.exists():
+            raise AlreadyDoneWarning('Already ran this evaluation', view.eval_dir)
         evaluator = view.task.evaluator(
              batchname=view.batch.name,
-             gold_loc=str(gold_dir),
-             pred_loc=str(pred_dir),
+             gold_loc=str(view.gold_dir),
+             pred_loc=str(view.pred_dir),
              label_map=self.labelmap,
              # making sure we don't just assume the main branch
-             aapb_ann_commit=branch)
+             aapb_ann_commit=view.shell.annotations.branch)
         evaluator.calculate_metrics(by_guid=True)
         # Save data to appropriate paths in <shackname>/evaluation/results/<path>
-        results_dir.mkdir(parents=True, exist_ok=True)
-        evaluator.save_results(results_dir)
+        view.eval_dir.mkdir(parents=True, exist_ok=True)
+        evaluator.save_results(view.eval_dir)
         return evaluator
-
 
     def reindex(self):
         """Recreate the MmifIndex. Should run this after jobs are completed."""
@@ -366,8 +357,7 @@ class Assets:
     assets. Includes the root instance variable which is the lowest directory that
     contains all assets."""
 
-    #def __init__(self, shack: ClamShack):
-    def __init__(self, shack: 'ClamShack'):
+    def __init__(self, shack: ClamShack):
         self.root = None
         self.files = set()
         self.sources = {}
@@ -509,7 +499,6 @@ class MmifIndex:
 
     def remove_file(self, path: mmif_storage.StoragePath):
         """Remove the file path from all lists in the self.data dictionary."""
-        #print('-F-', path.name)
         for fname in self.data:
             if fname == path.stem:
                 paths = self.data[fname]
@@ -590,12 +579,16 @@ class Job:
 
 class ShackBuilder:
 
-    """Class to build a shack from a directory of MMIF files."""
+    """Class to build a shack from a directory of MMIF files.
+
+    It assumes that the asset locations in the MMIF files are local paths. If that
+    is not the case, for example when the locations use the baapb protocol, then
+    the lists of assets in the Shack will look reasonable, but assets will not be 
+    accessible, which may not a problem as long as the created shack does not need
+    access to the assets (for example when it is just there to run evaluations."""
 
     # TODO: 
-    # - Creation is now done in ClamShack and here, consolidate this?
-    # - The created assets list is not perfect, this is not a problem as long
-    #   as the shack created does not need access to the assets.
+    # - Creation is now done in both the ClamShack and here, consolidate this?
     # - This should be tested more and may only work for simple cases.
 
     def __init__(self, shack_path: Path):
@@ -612,16 +605,9 @@ class ShackBuilder:
         and MMIF files to the shack and create a list of assets from the location
         values."""
         print(f'Using MMIF files from "{mmif_directory}"')
-        for root, dirs, _files in Path(mmif_directory).walk():
-            for d in dirs:
-                count = 0
-                for mmif_file in (root / d).iterdir():
-                    if not mmif_file.suffix == '.mmif':
-                        continue
-                    count += 1
-                    if max_files is not None and count > max_files:
-                        break
-                    self.add_mmif_file(mmif_file)
+        for root, _dirs, files in Path(mmif_directory).walk():
+            for file_path in select_mmif_files(root, files, max_files):
+                self.add_mmif_file(file_path)
         self.create_assets_list_from_locations()
 
     def add_mmif_file(self, mmif_file: Path):
@@ -643,16 +629,30 @@ class ShackBuilder:
             sfile.write_text(json.dumps(data, indent=2))
 
     def create_assets_list_from_locations(self):
-        """Create an asset list from the locations in a rather simplistic way that
-        only deals with the few cases I looked at."""
-        assets_head = '/'
+        """Create an asset list from the locations. This assumes that all the 
+        locations are local paths, starting with a slash. For other cases the
+        code tries to do something reasonable that at least looks realistic."""
+        common_path = Path(os.path.commonpath(self.document_locations))
+        assets_head = str(common_path)
         assets = set()
         for loc in self.document_locations:
-            split = urllib.parse.urlsplit(loc)
-            if split.scheme:
-                assets_head = f'{split.scheme}://'
-            assets.add(Path(loc).name)
+            assets.add(str(Path(*Path(loc).parts[len(common_path.parts):])))
         with open(self.location / 'assets' / 'list.txt', 'w') as fh:
             fh.write(f'{assets_head}\n\n')
             for a in sorted(assets):
                 fh.write(f'{a}\n')
+
+
+def select_mmif_files(dir: Path, files: list[str], max_files=int|None) -> list[Path]:
+    """Take a list of files in a directory and then return the full paths of the
+    files, capping the number of files at max_files if it is not None."""
+    selected_files = []
+    count = 0
+    for fname in files:
+        path = dir / fname
+        if path.suffix == '.mmif':
+            count += 1
+        if max_files is not None and count > max_files:
+            break
+        selected_files.append(path)
+    return selected_files
